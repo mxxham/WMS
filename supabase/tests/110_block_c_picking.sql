@@ -1,6 +1,7 @@
--- Block C picking end to end (0147): a stack in a floor slot is planned, reserved and posted like any bin.
+-- Block C picking end to end (0147, generic since 0165, no return since 0166): a stack in a floor slot is planned, reserved and posted
+-- like any bin, and the slot's pallet capacity still holds.
 -- save_plan accepts FA- slots, planning_stock reserves them, post_task books the pick and leaves the rest of the
--- stack, and the one-way rule still holds for the stock left over.
+-- stack, and the stock may never leave Block C for any bin.
 -- Runs in a transaction and rolls back. Every line prints PASS/FAIL.
 \set ON_ERROR_STOP on
 \pset tuples_only on
@@ -17,8 +18,7 @@ create or replace function pg_temp.fails(p_sql text, p_like text) returns boolea
 begin execute p_sql; return false; exception when others then
   if sqlerrm not like p_like then raise notice 'got: %', sqlerrm; end if;
   return sqlerrm like p_like; end $$;
-create or replace function pg_temp.as_user(p uuid) returns void language plpgsql as $$
-begin perform set_config('request.jwt.claim.sub', p::text, true); end $$;
+create or replace function pg_temp.as_user(p uuid) returns void language plpgsql as $$ begin perform set_config('request.jwt.claim.sub', p::text, true); end $$;
 create or replace function pg_temp.at(p_bin text, p_sku text) returns numeric language sql as $$
   select coalesce(sum(i.quantity), 0) from inventory i join bins b on b.id = i.bin_id join items it on it.id = i.item_id
   where b.bin_code = p_bin and it.sku = p_sku $$;
@@ -29,11 +29,15 @@ create or replace function pg_temp.task(p_seq int) returns uuid language sql as 
 grant execute on function pg_temp.check(text, boolean), pg_temp.fails(text, text), pg_temp.as_user(uuid),
   pg_temp.at(text, text), pg_temp.avail(date, text), pg_temp.task(int) to authenticated;
 
--- Fixture: T110A (50 cartons per pallet) lives in slot FA-01, 3 pallets high, with 150 cartons.
+-- Fixture: T110A (50 cartons per pallet) lives in slot FA-01, 3 pallets high, with 150 cartons. Since 0165 a
+-- floor slot is not dedicated to a SKU: the capacity (pallets) is what holds.
 insert into items (sku, description, uom, upp) values ('T110A', 'Block C SKU', 'CAR', 50), ('T110B', 'Another SKU', 'CAR', 50);
-insert into bins (bin_code, zone, rack, level, position, status, capacity, assigned_sku)
-  values ('FA-01', 'FA', null, null, '01', 'active', 3, 'T110A');
+insert into bins (bin_code, zone, rack, level, position, status, capacity)
+  values ('FA-01', 'FA', null, null, '01', 'active', 3);
 select pg_temp.check('fixture: FA-01 is a Block C slot', (select site = 'BLOCKC' from bins where bin_code = 'FA-01'));
+select set_config('t110.rack', (select b.bin_code from bins b
+  where b.bin_code ~ '^C[A-F]\d{2}[A-E]\d{2}$' and b.status = 'active' and b.owner = 'SHELL'
+    and not exists (select 1 from inventory i where i.bin_id = b.id) order by b.bin_code limit 1), true);
 set role authenticated;
 select pg_temp.as_user('a1102222-2222-2222-2222-222222222222');
 insert into movements (type, item_id, batch_lot, quantity, to_bin_id, expiry_date, note)
@@ -72,21 +76,19 @@ select pg_temp.check('three picking movements from FA-01 were booked, 120 carton
 select pg_temp.check('the tasks are COMPLETED',
   (select bool_and(t.status = 'COMPLETED') from pick_tasks t join bins b on b.id = t.from_bin_id where b.bin_code = 'FA-01'));
 
--- 4  The rule still holds after picking ---------------------------------------------------------------------------
-select pg_temp.check('the leftover of the stack still cannot be moved into Oso 5',
-  pg_temp.fails($q$insert into movements (type, item_id, batch_lot, quantity, from_bin_id, to_bin_id, expiry_date)
-    select 'transfer', id, 'B110', 10, (select id from bins where bin_code = 'FA-01'),
-           (select b.id from bins b where b.bin_code ~ '^C[A-F]\d{2}[A-E]\d{2}$' and b.status = 'active' and b.owner = 'SHELL' order by b.bin_code limit 1), date '2031-01-01'
-    from items where sku = 'T110A'$q$, 'SKU T110A hanya untuk Block C%'));
+-- 4  The stack can never leave Block C -----------------------------------------------------------------
+select pg_temp.fails($q$select pg_temp.mv('transfer', 'T110A', 10, current_setting('t110.rack'), 'FA-01')$q$, '%Block C%');
+select pg_temp.check('no stock leaves Block C for an Oso 5 bin (0166)',
+  pg_temp.at('FA-01', 'T110A') = 30 and pg_temp.at(current_setting('t110.rack'), 'T110A') = 0);
 
--- 5  Stock Opname of a Block C lane (apply_rack_check takes the lane as the aisle) --------------------------------
+-- 5  Stock Opname of a Block C lane (apply_rack_check takes the lane as the aisle) -------------------------------
 select pg_temp.check('a count of lane FA: the slot is corrected from 30 to 24 cartons',
   (apply_rack_check('FA', jsonb_build_array(jsonb_build_object('bin_code', 'FA-01', 'sku', 'T110A', 'add', false, 'batch_lot', 'B110',
      'expiry_date', '2031-01-01', 'expected_qty', 30, 'new_batch', 'B110', 'new_expiry', '2031-01-01', 'new_qty', 24)),
      'COUNT_VARIANCE', 'Budi') is not null) and pg_temp.at('FA-01', 'T110A') = 24);
-select pg_temp.check('a count cannot put another SKU into the slot: the one-SKU rule of the slot refuses it',
-  pg_temp.fails($q$select apply_rack_check('FA', jsonb_build_array(jsonb_build_object('bin_code', 'FA-01', 'sku', 'T110B', 'add', true,
-     'new_batch', 'X1', 'new_expiry', '2031-01-01', 'new_qty', 5)), 'COUNT_VARIANCE', 'Budi')$q$, 'Slot FA-01 khusus SKU T110A%'));
-select pg_temp.check('...and the slot still holds only T110A', pg_temp.at('FA-01', 'T110B') = 0);
+select pg_temp.check('a count may put another SKU into the generic slot now',
+  (apply_rack_check('FA', jsonb_build_array(jsonb_build_object('bin_code', 'FA-01', 'sku', 'T110B', 'add', true,
+     'new_batch', 'X1', 'new_expiry', '2031-01-01', 'new_qty', 5)), 'COUNT_VARIANCE', 'Budi') is not null)
+  and pg_temp.at('FA-01', 'T110B') = 5);
 
 rollback;

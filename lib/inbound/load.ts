@@ -11,8 +11,11 @@ export type PutawaySetup = {
   items: PlanItem[]; emptyBins: string[]; pickfaces: Record<string, string>; allItems: Record<string, Omit<PlanItem, "expected">>;
   /** Where each SKU already is: bins with stock, and bins other receipts waiting to be posted have chosen. Groups pallets by SKU. */
   occupied: { bin: string; sku: string }[];
-  /** Block C (0147): each Block C SKU's slots, in order, with the pallets of room left. Empty until slots have SKUs. */
-  blockC: Record<string, { bin: string; free: number }[]>;
+  /**
+   * Block C (0147 / 0165): the active Block C slots, in order, with the pallets of room left in each - any
+   * SKU may receive into any Block C slot, up to its pallet capacity. Slots without a capacity take any pallet.
+   */
+  blockC: { bin: string; free: number }[];
 };
 
 /**
@@ -31,7 +34,7 @@ export async function loadPutawaySetup(supabase: Supabase, receiptId: string): P
     supabase.from("pickfaces").select("items(sku), bins(bin_code)"),
     fetchAll<{ id: string; sku: string; description: string; uom: string | null; upp: number | null }>((a, b) =>
       supabase.from("items").select("id, sku, description, uom, upp").order("sku").range(a, b) as unknown as Res),
-    supabase.from("bins").select("bin_code, assigned_sku, capacity").eq("site", "BLOCKC").eq("status", "active").not("assigned_sku", "is", null).order("bin_code"),
+    supabase.from("bins").select("bin_code, capacity").eq("site", "BLOCKC").eq("status", "active").order("bin_code"),
   ]);
   const taken = new Set<string>([
     ...stocked.map((s) => s.bins?.bin_code).filter((c): c is string => !!c),
@@ -63,12 +66,12 @@ export async function loadPutawaySetup(supabase: Supabase, receiptId: string): P
   }
   for (const [code, p] of cartons) palletsIn.set(code, (palletsIn.get(code) ?? 0) + Math.ceil(p - 1e-9));
   for (const r of (reserved.data ?? []) as { bin_code: string }[]) palletsIn.set(r.bin_code, (palletsIn.get(r.bin_code) ?? 0) + 1);
-  const blockC: PutawaySetup["blockC"] = {};
-  for (const b of (slots.data ?? []) as { bin_code: string; assigned_sku: string; capacity: number | null }[]) {
-    (blockC[b.assigned_sku] ??= []).push({ bin: b.bin_code, free: Math.max(0, Number(b.capacity ?? 1) - (palletsIn.get(b.bin_code) ?? 0)) });
+  const blockC: PutawaySetup["blockC"] = [];
+  for (const b of (slots.data ?? []) as { bin_code: string; capacity: number | null }[]) {
+    blockC.push({ bin: b.bin_code, free: b.capacity === null ? Number.POSITIVE_INFINITY : Math.max(0, Number(b.capacity) - (palletsIn.get(b.bin_code) ?? 0)) });
   }
   // Slots with room first, in code order; full slots last.
-  for (const list of Object.values(blockC)) list.sort((a, b) => (a.free === 0 ? 1 : 0) - (b.free === 0 ? 1 : 0) || a.bin.localeCompare(b.bin));
+  blockC.sort((a, b) => (a.free === 0 ? 1 : 0) - (b.free === 0 ? 1 : 0) || a.bin.localeCompare(b.bin));
   return {
     items: [...merged.values()], emptyBins, pickfaces: pf, occupied, blockC,
     allItems: Object.fromEntries(items.map(({ id: _, ...i }) => [i.sku, { ...i, upp: i.upp === null ? null : Number(i.upp) }])),

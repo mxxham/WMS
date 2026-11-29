@@ -6,17 +6,18 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTrigger } from "@/components/ui/dialog";
 import { Input, Label } from "@/components/ui/input";
 import { PersonNameField, usePersonName } from "@/components/app/person-name";
-import { BLOCK_C_LANES, BLOCK_C_SLOTS_PER_LANE, palletsPerSlot } from "@/config/warehouse";
-import { packOf } from "@/lib/inbound/putaway-plan";
+import { BLOCK_C_LANES, BLOCK_C_SLOTS_PER_LANE } from "@/config/warehouse";
 import { codeRangeText, STATE_LABEL } from "@/lib/racks";
 import { cn, fmtNum } from "@/lib/utils";
 import type { Role } from "@/lib/types";
 import { PlannedDialog } from "./add-racks";
+import { AttrDialog } from "./change-dialog";
 import type { BlockCSlot } from "./racks-data";
 
 /**
- * Block C (0147): the second building's floor slots, FA-01..FA-20 facing FB-01..FB-20. Each slot has ONE dedicated SKU
- * and a stack height set by the SKU's pack type. Slots are planned, activated when the floor is marked, then given a SKU.
+ * Block C (0147 / 0165): the second building's floor slots, FA-01..FA-20 facing FB-01..FB-20. Since 0165 the
+ * slots are generic floor storage: every Block C bin can receive every SKU, stacked up to the slot's pallet
+ * capacity (a bin attribute, set with the "Kelas ABC & kapasitas" dialog). No slot is dedicated to one SKU.
  */
 export function BlockCPanel({ slots, role }: { slots: BlockCSlot[]; role: Role }) {
   const [selected, setSelected] = useState<Set<string>>(new Set());
@@ -32,10 +33,11 @@ export function BlockCPanel({ slots, role }: { slots: BlockCSlot[]; role: Role }
   const toggle = (code: string) => setSelected((s) => { const n = new Set(s); if (n.has(code)) n.delete(code); else n.add(code); return n; });
   const planned = sel.filter((s) => s.state === "PLANNED").map((s) => s.bin_code);
   const codes = sel.map((s) => s.bin_code);
-  const usable = slots.filter((s) => s.state === "ACTIVE" && s.assigned_sku);
   const totals = {
-    slots: slots.length, active: slots.filter((s) => s.state === "ACTIVE").length, withSku: slots.filter((s) => s.assigned_sku).length,
-    pallets: usable.reduce((n, s) => n + s.pallets, 0), room: usable.reduce((n, s) => n + (s.capacity ?? 0), 0),
+    slots: slots.length,
+    active: slots.filter((s) => s.state === "ACTIVE").length,
+    pallets: slots.reduce((n, s) => n + s.pallets, 0),
+    room: slots.reduce((n, s) => n + (s.capacity ?? 0), 0),
     cartons: slots.reduce((n, s) => n + s.qty, 0),
   };
 
@@ -45,7 +47,7 @@ export function BlockCPanel({ slots, role }: { slots: BlockCSlot[]; role: Role }
         <p className="text-sm text-steel-500">
           {slots.length === 0
             ? "Block C belum punya slot. Rencanakan slotnya dulu, lalu aktifkan saat garis lantainya sudah dibuat."
-            : `${fmtNum(totals.slots)} slot · ${fmtNum(totals.active)} aktif · ${fmtNum(totals.withSku)} sudah punya SKU · ${fmtNum(totals.pallets)} dari ${fmtNum(totals.room)} palet terisi (${fmtNum(totals.cartons)} karton). Satu slot satu SKU; SKU Block C tidak bisa masuk Oso 5 dan SKU lain tidak bisa masuk Block C.`}
+            : `${fmtNum(totals.slots)} slot · ${fmtNum(totals.active)} aktif · ${fmtNum(totals.pallets)} dari ${fmtNum(totals.room)} palet terisi (${fmtNum(totals.cartons)} karton). Slot Block C menerima semua SKU; tiap slot punya kapasitas tumpukan (palet).`}
         </p>
         {admin && <div className="ml-auto"><PlanSlots /></div>}
       </div>
@@ -63,11 +65,10 @@ export function BlockCPanel({ slots, role }: { slots: BlockCSlot[]; role: Role }
                   <button key={code} onClick={() => toggle(code)} aria-pressed={on}
                     className={cn("flex h-12 w-full items-center gap-2 rounded-md border px-2 text-left text-sm",
                       on ? "border-ckb bg-ckb/10" : "border-steel-100 bg-paper hover:border-steel-300",
-                      s.state !== "ACTIVE" && "border-dashed text-steel-500")}>
-                    <span className="w-14 font-mono font-semibold">{code}</span>
-                    <span className="min-w-0 flex-1 truncate">{s.assigned_sku ?? <span className="text-steel-500">belum ada SKU</span>}</span>
+                      s.state !== "ACTIVE" && "border-dashed text-steel-500")}><span className="w-14 font-mono font-semibold">{code}</span>
+                    <span className="min-w-0 flex-1 truncate">{s.qty > 0 ? `${fmtNum(s.qty)} karton` : <span className="text-steel-500">kosong</span>}</span>
                     {s.state !== "ACTIVE" && <span className="text-xs">{STATE_LABEL[s.state]}</span>}
-                    {s.assigned_sku && s.capacity !== null && <span className="tabular text-xs">{s.pallets}/{s.capacity} palet</span>}
+                    {s.capacity !== null && <span className="tabular text-xs">{s.pallets}/{s.capacity} palet</span>}
                   </button>
                 );
               })}
@@ -82,8 +83,7 @@ export function BlockCPanel({ slots, role }: { slots: BlockCSlot[]; role: Role }
           <div className="ml-auto flex flex-wrap gap-2">
             {admin && planned.length > 0 && <PlannedDialog codes={planned} mode="activate" onDone={clear} />}
             {admin && planned.length > 0 && <PlannedDialog codes={planned} mode="cancel" onDone={clear} />}
-            {can && <AssignDialog codes={codes} onDone={clear} />}
-            {can && sel.some((s) => s.assigned_sku) && <AssignDialog codes={codes} onDone={clear} clearing />}
+            {can && <AttrDialog codes={codes} onDone={clear} />}
             <Button size="sm" variant="outline" className="border-white/30 bg-white/10 text-white hover:bg-white/20" onClick={clear}>Batal pilih</Button>
           </div>
         </div>
@@ -126,65 +126,6 @@ function PlanSlots() {
           <div className="grid grid-cols-2 gap-2">
             <Button variant="outline" size="lg" onClick={() => setOpen(false)}>Batal</Button>
             <Button size="lg" onClick={run} disabled={busy}>{busy ? "Memproses…" : "Rencanakan slot"}</Button>
-          </div>
-        </div>
-      </DialogContent>
-    </Dialog>
-  );
-}
-
-/** Give the selected slots one dedicated SKU (or clear it). The stack height comes from the SKU's pack type. */
-function AssignDialog({ codes, onDone, clearing = false }: { codes: string[]; onDone: () => void; clearing?: boolean }) {
-  const router = useRouter();
-  const [open, setOpen] = useState(false);
-  const [sku, setSku] = useState("");
-  const [reason, setReason] = useState("");
-  const [person, setPerson] = usePersonName();
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const range = codeRangeText(codes).replace(/ \(\d+ bin\)$/, "");
-
-  async function run() {
-    const code = sku.trim();
-    if (!clearing && !code) return setError("Isi SKU-nya.");
-    if (reason.trim().length < 3) return setError("Tulis alasannya (minimal 3 huruf).");
-    if (person.trim().length < 2) return setError("Isi nama Anda dulu.");
-    setBusy(true); setError(null);
-    const supabase = createClient();
-    let pallets: number | null = null;
-    if (!clearing) {
-      const { data: item, error: e1 } = await supabase.from("items").select("sku, uom, description").eq("sku", code).maybeSingle();
-      if (e1 || !item) { setBusy(false); return setError(e1?.message ?? `SKU ${code} tidak ada di Master item.`); }
-      pallets = palletsPerSlot(packOf(item.sku as string, (item.uom as string | null) ?? null, (item.description as string) ?? ""));
-    }
-    const { data, error: e2 } = await supabase.rpc("assign_block_c_slots", {
-      p_codes: codes, p_sku: clearing ? "" : code, p_pallets: pallets, p_reason: reason, p_by_name: person,
-    });
-    setBusy(false);
-    if (e2) return setError(e2.message);
-    const refused = ((data as { refused?: { bin_code: string; reason: string }[] })?.refused ?? []);
-    if (refused.length) return setError(`${fmtNum(refused.length)} slot tidak diubah: ${refused.slice(0, 5).map((r) => `${r.bin_code} (${r.reason})`).join(", ")}${refused.length > 5 ? ", …" : ""}`);
-    setOpen(false); setReason(""); onDone(); router.refresh();
-  }
-
-  const label = clearing ? "Kosongkan SKU" : "Tentukan SKU";
-  return (
-    <Dialog open={open} onOpenChange={(o) => { setOpen(o); setError(null); }}>
-      <DialogTrigger asChild><Button size="sm" variant={clearing ? "outline" : "accent"} className={clearing ? "border-white/30 bg-white/10 text-white hover:bg-white/20" : undefined}>{label}</Button></DialogTrigger>
-      <DialogContent title={label}>
-        <div className="space-y-4">
-          <p className="rounded-md bg-plate/30 p-3 text-base">
-            {clearing
-              ? `Lepas SKU dari ${fmtNum(codes.length)} slot ${range}. Slot yang masih berisi stok tidak diubah.`
-              : `Slot ${range} (${fmtNum(codes.length)} slot) khusus untuk satu SKU ini. Satu slot berisi 14 posisi palet; tinggi tumpukan mengikuti jenis kemasannya: drum 3, karton 2, lainnya 2.`}
-          </p>
-          {!clearing && <div><Label htmlFor="as-sku">SKU</Label><Input id="as-sku" value={sku} onChange={(e) => setSku(e.target.value)} inputMode="numeric" /></div>}
-          <div><Label htmlFor="as-reason">Alasan</Label><Input id="as-reason" value={reason} onChange={(e) => setReason(e.target.value)} /></div>
-          <PersonNameField id="as-name" value={person} onChange={setPerson} label="Nama Anda" />
-          {error && <p role="alert" className="text-sm text-bad">{error}</p>}
-          <div className="grid grid-cols-2 gap-2">
-            <Button variant="outline" size="lg" onClick={() => setOpen(false)}>Batal</Button>
-            <Button size="lg" onClick={run} disabled={busy}>{busy ? "Memproses…" : label}</Button>
           </div>
         </div>
       </DialogContent>

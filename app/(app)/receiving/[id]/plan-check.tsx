@@ -71,7 +71,7 @@ export function PlanCheck({ receiptId, setup, actuals, shelfLife, defaultShelfLi
     });
     const r = planPutaway({ lines, emptyBins: setup.emptyBins, pickfaces: new Map(Object.entries(setup.pickfaces)), occupied: setup.occupied,
       // planPutaway consumes the room as it places pallets: hand it a copy so a second press starts fresh
-      blockC: Object.fromEntries(Object.entries(setup.blockC).map(([k, v]) => [k, v.map((x) => ({ ...x }))])) });
+      blockC: setup.blockC.map((x) => ({ ...x })) });
     const out: Row[] = r.pallets.map((p) => ({ key: `${p.sku}-${p.pallet_no}`, sku: p.sku, quantity: p.quantity, damaged: 0, bin: p.bin ?? "",
       ...lotOf(p.sku), why: p.why, full: p.full }));
     for (const c of counts) if (c.sku.trim() && Number(c.damaged) > 0) {

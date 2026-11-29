@@ -9,8 +9,8 @@ const WHITE = rgb(1, 1, 1);
 
 export type LabelBin = {
   bin_code: string; zone: string; rack: string | null; level: string | null; position: string | null; abc_class: string | null;
-  /** Block C floor slots (0147): the sign names the slot's one SKU and its stack height. */
-  site?: string; assigned_sku?: string | null; capacity?: number | null;
+  /** Block C floor slots (0147 / 0165): the sign names the slot and its stack height - Block C is generic storage. */
+  site?: string; capacity?: number | null;
 };
 export type LabelOptions = {
   layout: "cell" | "strip";     // cell = one 80x85 mm page per bin; strip = rack uprights, two per A4 sheet
@@ -133,7 +133,7 @@ function drawCell(page: PDFPage, bin: LabelBin, originY: number, opt: LabelOptio
   const info = bin.rack
     ? `Aisle ${bin.zone}  Rak ${bin.rack}  Level ${bin.level}  Pos ${bin.position}  ABC ${bin.abc_class ?? "-"}`
     : bin.site === "BLOCKC"
-      ? `Block C  SKU ${bin.assigned_sku ?? "belum ditentukan"}${bin.capacity ? `  max ${bin.capacity} palet` : ""}`
+      ? `Block C  max ${bin.capacity ?? "?"} palet`
       : `Area ${bin.zone}${bin.position ? `  Lajur ${bin.position}` : ""}  ABC ${bin.abc_class ?? "-"}`;
   const infoSize = Math.max(LABEL.minInfoPt, 9);
   centered(page, info, fonts.reg, infoSize, cx, bandY - d.infoGapMm * MM - infoSize * 0.8, BLACK);

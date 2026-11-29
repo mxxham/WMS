@@ -30,8 +30,10 @@ export const STAGING_INB_LANE_REGEX = /^STG_INBV(\d{2})$/;
 export const LOCATION_ALIASES: Record<string, string> = { Z_QUARANTINE: "QUARANTINE" };
 
 /**
- * Block C (a second building, 0147): floor slots FA-01..FA-20 / FB-01..FB-20, each with ONE dedicated SKU. Mirrored in
- * SQL by bins_normalize (site = 'BLOCKC'). Group 1 = lane (FA, FB), group 2 = slot number.
+ * Block C (a second building, 0147, generic since 0165): floor slots FA-01..FA-20 / FB-01..FB-20. Every Block C
+ * bin receives every SKU, stacked up to the slot's pallet capacity (positions x stack height, set through the
+ * bin attributes). Mirrored in SQL by bins_normalize (site = 'BLOCKC'). Group 1 = lane (FA, FB), group 2 = slot
+ * number.
  */
 export const BLOCK_C_SLOT_REGEX = /^(F[A-Z])-(\d{2})$/;
 export const BLOCK_C_LANES = ["FA", "FB"] as const;
@@ -41,8 +43,8 @@ export const BLOCK_C_SLOTS_PER_LANE = 20;
  * Block C slot size, from the updated floor plan (master lokasi floor block C.xlsx, 23 Nov 2026): every slot is 14
  * pallet positions on the floor (40 slots = "TOTAL : 560 PP"), stacked by pack type: IBC, fluid bag and carton 2 high,
  * drum 3 high (the plan also lists "DRUM 2 STACK"; drum stays 3 until the user says which drums are 2), anything
- * else 2. The slot's capacity in pallets is positions x stack height, stored on the slot when its SKU is assigned
- * (assign_block_c_slots) and enforced by the database. Change a number here, then assign the SKU's slots again.
+ * else 2. The slot's capacity in pallets is positions x stack height, stored on the slot as a bin attribute and
+ * enforced by the database. Change a number here, then set the slots' capacity again.
  */
 export const POSITIONS_PER_SLOT = 14;
 export const STACK_HEIGHT: Record<string, number> = { Drum: 3, Carton: 2 };

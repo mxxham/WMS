@@ -172,9 +172,9 @@ function MovementForm({ action, bin, lines, onDone, initialLineIdx = 0, initialN
   const mismatch = newStock ? expiryCheck(batch, expiry, shelfLife) : null;
   const needsApproval = action === "adjust" && limit !== null && Math.abs(n) > limit;
 
-  // Block C (0147): a Block C SKU can only go to its own dedicated slots, up to the stack height. Offer them with the
-  // room each has left, and fill the first one with room, so nobody has to know or type the slot. The database still
-  // refuses any other bin, in either direction.
+  // Block C (0147 / 0165): Block C is generic floor storage - every bin there can receive every SKU, up to the
+  // slot's stack height. Offer the active Block C bins with the room each has left, and fill the first one with
+  // room, so nobody has to know or type the slot. The database still re-checks the capacity on save.
   const [blockSlots, setBlockSlots] = useState<{ code: string; free: number }[]>([]);
   const lineSku = line?.sku, lineItem = line?.item_id;
   useEffect(() => {
@@ -183,7 +183,7 @@ function MovementForm({ action, bin, lines, onDone, initialLineIdx = 0, initialN
     let cancelled = false;
     (async () => {
       const { data: slots } = await supabase.from("bins").select("id, bin_code, capacity")
-        .eq("site", "BLOCKC").eq("assigned_sku", lineSku).eq("status", "active").order("bin_code");
+        .eq("site", "BLOCKC").eq("status", "active").order("bin_code");
       if (cancelled || !slots?.length) return;
       const [{ data: item }, { data: stock }] = await Promise.all([
         supabase.from("items").select("upp").eq("id", lineItem).maybeSingle(),
@@ -193,8 +193,9 @@ function MovementForm({ action, bin, lines, onDone, initialLineIdx = 0, initialN
       const upp = Number(item?.upp) || 0;
       const have = new Map<string, number>();
       for (const r of stock ?? []) have.set(r.bin_id as string, (have.get(r.bin_id as string) ?? 0) + Number(r.quantity));
-      setBlockSlots(slots.filter((x) => x.bin_code !== bin.bin_code).map((x) => {
-        const cap = Number(x.capacity ?? 1), used = upp > 0 ? Math.ceil((have.get(x.id as string) ?? 0) / upp - 1e-9) : 0;
+      setBlockSlots((slots ?? []).filter((x) => x.bin_code !== bin.bin_code).map((x) => {
+        const cap = x.capacity === null ? Number.POSITIVE_INFINITY : Number(x.capacity);
+        const used = upp > 0 ? Math.ceil((have.get(x.id as string) ?? 0) / upp - 1e-9) : 0;
         return { code: x.bin_code as string, free: Math.max(0, cap - used) };
       }));
     })();
@@ -349,7 +350,7 @@ function MovementForm({ action, bin, lines, onDone, initialLineIdx = 0, initialN
             <div><Label htmlFor="dst">Bin tujuan</Label><Input id="dst" value={dstCode} onChange={(e) => setDstCode(e.target.value)} placeholder="Scan atau ketik, mis. CB12A01" required />
               {blockSlots.length > 0 && (
                 <div className="mt-2 text-xs text-steel-500">
-                  <p>SKU ini khusus Block C: hanya boleh ke slotnya sendiri. Pilih slot:</p>
+                  <p>Block C menerima semua SKU: pilih slot tujuan (maksimal kapasitas tumpukan):</p>
                   <div className="mt-1 flex flex-wrap gap-1">
                     {blockSlots.map((x) => (
                       <button key={x.code} type="button" onClick={() => setDstCode(x.code)} disabled={x.free === 0}
