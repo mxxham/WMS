@@ -64,6 +64,9 @@ export function buildCheckRows(bins: string[], lines: StockLine[]): CheckRow[] {
 /** "CB07A02" → bay 7, for the bay separators; null for anything else. */
 export const bayOf = (bin: string): number | null => parseLocation(bin)?.bay ?? null;
 
+/** "CB07A02" → level 'A', for the level filter; null for anything else. */
+export const levelOf = (bin: string): string | null => parseLocation(bin)?.level ?? null;
+
 /** What was typed on an existing line. Base = the quantity the line had when the typing began. */
 export type Edit = { sku?: string; qty?: string; batch?: string; expiry?: string; base: number };
 /** A line added to a bin: stock found there that the system does not have. */

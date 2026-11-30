@@ -5,13 +5,13 @@ import { Download, Plus, RotateCcw, Search, X } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
-import { Input, Select } from "@/components/ui/input";
+import { Input, Label, Select } from "@/components/ui/input";
 import { ConfirmButton } from "@/components/app/confirm-button";
 import { PersonNameField, usePersonName } from "@/components/app/person-name";
 import { MANUAL_REASONS, REASON_CODES, type ReasonCode } from "@/lib/inventory-control";
 import { cn, fmtNum } from "@/lib/utils";
 import {
-  bayOf, buildCheckRows, changesOf, diffOf, multiSkuBins, payloadOf, reportPayload, summarize,
+  bayOf, buildCheckRows, changesOf, diffOf, levelOf, multiSkuBins, payloadOf, reportPayload, summarize,
   type Added, type CheckRow, type Edit, type StockLine,
 } from "@/lib/stockcheck";
 import { loadAisle } from "@/lib/stockcheck-data";
@@ -24,6 +24,7 @@ type Warn = { bin_code: string; sku: string; qty: number; reserved: number; wave
 // Phone: a card per line (labels above the inputs). md and up: one table row (header row above).
 const GRID = "md:grid-cols-[6.5rem_minmax(0,1fr)_9.5rem_10rem_4.5rem_6.5rem_9rem]";
 const FIELD = "h-9 px-2 text-sm";
+const LEVELS = ["A", "B", "C", "D", "E"];
 const today = () => new Date().toLocaleDateString("sv-SE", { timeZone: "Asia/Jakarta" });
 
 /**
@@ -41,6 +42,7 @@ export function StockCheckClient({ aisle, aisles, bins, lines, items }: {
   const [reason, setReason] = useState<ReasonCode>("COUNT_VARIANCE");
   const [query, setQuery] = useState("");
   const [hideEmpty, setHideEmpty] = useState(false);
+  const [level, setLevel] = useState<string>("all");
   const [result, setResult] = useState<{ text: string; warnings: Warn[] } | null>(null);
   const [busy, setBusy] = useState<"aisle" | "all" | null>(null);
   const [fileError, setFileError] = useState<string | null>(null);
@@ -52,14 +54,16 @@ export function StockCheckClient({ aisle, aisles, bins, lines, items }: {
   const problemOf = useMemo(() => new Map(problems.map((p) => [p.row, p.text])), [problems]);
   const newMulti = useMemo(() => multiSkuBins(rows, changes, true), [rows, changes]);
   const summary = useMemo(() => summarize(rows, changes, skus), [rows, changes, skus]);
+  const levelRows = useMemo(() => (level === "all" ? rows : rows.filter((r) => levelOf(r.bin) === level)), [rows, level]);
   const stats = useMemo(() => {
-    const withStock = rows.filter((r) => r.line);
-    return { bins: new Set(rows.map((r) => r.bin)).size, lines: withStock.length, empty: rows.length - withStock.length,
+    const withStock = levelRows.filter((r) => r.line);
+    return { bins: new Set(levelRows.map((r) => r.bin)).size, lines: withStock.length, empty: levelRows.length - withStock.length,
       cartons: withStock.reduce((n, r) => n + Number(r.line!.quantity), 0) };
-  }, [rows]);
+  }, [levelRows]);
 
   const q = query.trim().toUpperCase();
   const visible = rows.filter((r) => {
+    if (level !== "all" && levelOf(r.bin) !== level) return false;
     if (q) return [r.bin, r.line?.sku, r.line?.batch_lot, r.line?.description].some((v) => (v ?? "").toUpperCase().includes(q));
     if (hideEmpty && !r.line && !added.some((a) => a.bin === r.bin)) return false;
     return true;
@@ -152,6 +156,13 @@ export function StockCheckClient({ aisle, aisles, bins, lines, items }: {
               <Input aria-label="Cari bin, SKU, batch" placeholder="Cari bin, SKU, batch" value={query} className="pl-9"
                 onChange={(e) => setQuery(e.target.value)} />
             </div>
+            <div>
+              <Label htmlFor="stockcheck-level">Level</Label>
+              <Select id="stockcheck-level" value={level} onChange={(e) => setLevel(e.target.value)} className="h-9 w-20">
+                <option value="all">Semua</option>
+                {LEVELS.map((lv) => <option key={lv} value={lv}>Level {lv}</option>)}
+              </Select>
+            </div>
             <label className="flex items-center gap-2 text-sm">
               <input type="checkbox" checked={hideEmpty} onChange={(e) => setHideEmpty(e.target.checked)} />Sembunyikan bin kosong
             </label>
@@ -163,7 +174,7 @@ export function StockCheckClient({ aisle, aisles, bins, lines, items }: {
             </div>
           </div>
           <p className="text-sm text-steel-500 tabular">
-            Rak {aisle}: {fmtNum(stats.bins)} bin · {fmtNum(stats.lines)} baris stok · {fmtNum(stats.cartons)} karton menurut sistem · {fmtNum(stats.empty)} bin kosong.
+            Rak {aisle}{level !== "all" ? ` · level ${level}` : ""}: {fmtNum(stats.bins)} bin · {fmtNum(stats.lines)} baris stok · {fmtNum(stats.cartons)} karton menurut sistem · {fmtNum(stats.empty)} bin kosong.
             Ubah jumlah, batch atau expired di baris; simpan sekali di bawah.
           </p>
           {fileError && <p role="alert" className="text-sm text-bad">{fileError}</p>}
