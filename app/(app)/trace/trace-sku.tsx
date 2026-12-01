@@ -11,7 +11,7 @@ import { jakartaDate } from "@/lib/inventory-view";
 import { summaryTotal, type SummaryRow } from "@/lib/near-expired";
 import { createClient } from "@/lib/supabase/client";
 import {
-  buildSkuReport, parseSkuRequest, skuReplyTsv, skuReportSheets, skuReportTotals, skuSummaryRows,
+  buildSkuReport, parseSkuRequest, skuReplyTsv, skuReportTotals, skuSummaryRows,
   type SkuItem, type SkuReportRow, type SkuStock,
 } from "@/lib/trace-sku";
 import { cn, fmtDate, fmtNum } from "@/lib/utils";
@@ -91,8 +91,7 @@ export function SkuBatchReport() {
   async function excel() {
     if (!rows) return;
     const { downloadSummaryWorkbook } = await import("@/lib/summary-workbook");
-    const sheets = skuReportSheets(rows, today);
-    await downloadSummaryWorkbook(sheets.summary, `summary_near_expired_${today}.xlsx`, sheets.extra);
+    await downloadSummaryWorkbook(skuSummaryRows(rows, today), `summary_near_expired_${today}.xlsx`);
   }
   async function copy() {
     if (!rows) return;
@@ -215,7 +214,7 @@ export function SkuBatchReport() {
             )}
             <p className="mt-3 text-xs text-steel-500">
               Kolom dan umur mengikuti file <span className="font-mono">summary near expired</span>: Aging Expired = hari ini sampai expired, Aging day = GR date sampai hari ini.
-              Stok WMS mencakup semua lokasi (rak, staging, karantina). Excel berisi sheet yang sama, lalu ringkasan per material dan rincian per bin.
+              Stok WMS mencakup semua lokasi (rak, staging, karantina). Excel berisi satu sheet, sama persis dengan tabel ini.
             </p>
           </div>
         </>

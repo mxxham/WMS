@@ -8,7 +8,6 @@
  */
 import { addMonths, batchMfgDate, expiryCheck, MISMATCH_LABEL } from "@/lib/batch-code";
 import { SUMMARY_HEADERS, buildSummaryRows, summaryTotal, type SummaryRow } from "@/lib/near-expired";
-import type { SheetRow } from "@/lib/trace";
 
 export type SkuRequest = {
   sku: string;
@@ -166,31 +165,6 @@ export function skuSummaryRows(rows: SkuReportRow[], today: string): SummaryRow[
   return buildSummaryRows(rows.flatMap((r) => r.batches.map((b) => ({
     sku: r.sku, description: productName(r), batch: b.batch, expiry: b.expiry, received: b.gr, qty: b.qty,
   }))), today);
-}
-
-export type SkuReportSheets = { summary: SummaryRow[]; extra: { name: string; rows: SheetRow[] }[] };
-
-export function skuReportSheets(rows: SkuReportRow[], today: string): SkuReportSheets {
-  return {
-    summary: skuSummaryRows(rows, today),
-    extra: [
-      {
-        name: "Ringkasan",
-        rows: rows.map((r) => ({
-          Material: r.sku, Product: productName(r), UOM: r.uom ?? "", "Stock (permintaan)": r.sap ?? "", "Stock WMS": r.wms,
-          "Jumlah batch": r.batches.length, "Expired terdekat": r.batches.find((b) => b.expiry)?.expiry ?? "",
-          Keterangan: !r.known ? "Material tidak ada di master item" : r.wms === 0 ? "Tidak ada stok di gudang" : "",
-        })),
-      },
-      {
-        name: "Per bin",
-        rows: rows.flatMap((r) => r.batches.flatMap((b) => b.bins.map((x) => ({
-          Material: r.sku, Product: productName(r), "Batch number": b.batch, "Production date": b.mfg ?? "", "Expired date": b.expiry ?? "",
-          Bin: x.code, Qty: x.qty, UOM: r.uom ?? "",
-        })))),
-      },
-    ],
-  };
 }
 
 /** The reply as tab-separated text, to paste straight into an e-mail or a sheet: the file's eight columns and its Grand Total. */

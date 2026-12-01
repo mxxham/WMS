@@ -64,17 +64,17 @@ const line = (o: Partial<SummaryLine> = {}): SummaryLine => ({
     assert.equal(summaryTotal(rows), 39);
   });
 
-  await test('the workbook: the file\'s sheet name, eight headers, real date cells, Grand Total', async () => {
+  await test('the workbook: the file\'s sheet name, eight headers, real date cells, Grand Total, one sheet only', async () => {
     const rows = buildSummaryRows([
       line(),
       line({ sku: '550044709', description: 'Advance AX5 Sc 10W-30', batch: 'A1', expiry: '2030-12-31', received: null, qty: 3 }),
     ], '2026-11-24');
-    const buf = await buildSummaryWorkbook(rows, [{ name: 'Ringkasan', rows: [{ Material: '550058593', 'Stock WMS': 10 }] }]).xlsx.writeBuffer();
+    const buf = await buildSummaryWorkbook(rows).xlsx.writeBuffer();
     const wb = new ExcelJS.Workbook();
     await wb.xlsx.load(buf as ArrayBuffer);
 
     assert.equal(SUMMARY_SHEET, 'summary near expired');
-    assert.deepEqual(wb.worksheets.map((w) => w.name), [SUMMARY_SHEET, 'Ringkasan']);
+    assert.deepEqual(wb.worksheets.map((w) => w.name), [SUMMARY_SHEET]);
     const ws = wb.getWorksheet(SUMMARY_SHEET)!;
     assert.deepEqual([1, 2, 3, 4, 5, 6, 7, 8].map((c) => ws.getCell(1, c).value), [...SUMMARY_HEADERS]);
     assert.deepEqual([2, 3, 4].map((r) => ws.getCell(r, 1).value), [550044709, 550058593, 'Grand Total']);
@@ -90,10 +90,6 @@ const line = (o: Partial<SummaryLine> = {}): SummaryLine => ({
     assert.equal(ws.getCell(3, 8).value, 10);
     assert.equal(ws.getCell(4, 8).value, 13);
     assert.equal(ws.views[0]?.state, 'frozen');
-
-    const extra = wb.getWorksheet('Ringkasan')!;
-    assert.deepEqual([1, 2].map((c) => extra.getCell(1, c).value), ['Material', 'Stock WMS']);
-    assert.equal(extra.getCell(2, 2).value, 10);
   });
 
   await test('an empty summary still writes the headers and no Grand Total', async () => {

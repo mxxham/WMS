@@ -1,7 +1,7 @@
 /** Lacak batch → Daftar batch per SKU (lib/trace-sku.ts): reading a pasted request, batches per material, the reply sheets. */
 import { strict as assert } from 'node:assert';
 import {
-  buildSkuReport, parseQty, parseSkuRequest, skuReplyTsv, skuReportSheets, skuReportTotals, skuSummaryRows,
+  buildSkuReport, parseQty, parseSkuRequest, skuReplyTsv, skuReportTotals, skuSummaryRows,
   type SkuItem, type SkuStock,
 } from '../lib/trace-sku';
 import { SUMMARY_HEADERS } from '../lib/near-expired';
@@ -121,14 +121,6 @@ test('the reply: the file\'s eight columns, one line per batch + expiry + GR dat
     ['550044709', '14H26JJ', 6], ['550044709', '12658123', 100], ['550044709', '', 2],
     ['550058593', '14H26JJ', 52], ['550058593', '02K26JJ', 30],
   ]);
-  const sheets = skuReportSheets(rows, '2026-11-24');
-  assert.deepEqual(sheets.extra.map((s) => s.name), ['Ringkasan', 'Per bin']);
-  assert.equal(sheets.summary.length, 5);
-  assert.equal(sheets.extra[0].rows.length, 4);
-  assert.equal(sheets.extra[0].rows[0]['Stock WMS'], 82);
-  assert.equal('Selisih' in sheets.extra[0].rows[0], false); // the summary keeps the comparison out of the sheet
-  assert.equal(sheets.extra[0].rows[0]['Expired terdekat'], '2030-08-14');
-  assert.equal(sheets.extra[1].rows.length, 6);
   const tsv = skuReplyTsv(rows, '2026-11-24').split('\n');
   assert.equal(tsv[0], SUMMARY_HEADERS.join('\t'));
   assert.equal(tsv[1], ['550044709', 'Adv4TAX5Sc10W30SLMB_12*0.8L_A04W', '14H26JJ', '1930-08-14', '', '96 Year, 3 Month, 10 Days lewat', '', 6].join('\t'));
