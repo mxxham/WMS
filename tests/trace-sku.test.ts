@@ -124,7 +124,9 @@ test('the reply: the file\'s eight columns, one line per batch + expiry + GR dat
   const sheets = skuReportSheets(rows, '2026-11-24');
   assert.deepEqual(sheets.extra.map((s) => s.name), ['Ringkasan', 'Per bin']);
   assert.equal(sheets.summary.length, 5);
-  assert.equal(sheets.extra[0].rows.length, 4); assert.equal(sheets.extra[0].rows[0].Selisih, -3392);
+  assert.equal(sheets.extra[0].rows.length, 4);
+  assert.equal(sheets.extra[0].rows[0]['Stock WMS'], 82);
+  assert.equal('Selisih' in sheets.extra[0].rows[0], false); // the summary keeps the comparison out of the sheet
   assert.equal(sheets.extra[0].rows[0]['Expired terdekat'], '2030-08-14');
   assert.equal(sheets.extra[1].rows.length, 6);
   const tsv = skuReplyTsv(rows, '2026-11-24').split('\n');

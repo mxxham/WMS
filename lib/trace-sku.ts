@@ -177,7 +177,7 @@ export function skuReportSheets(rows: SkuReportRow[], today: string): SkuReportS
       {
         name: "Ringkasan",
         rows: rows.map((r) => ({
-          Material: r.sku, Product: productName(r), UOM: r.uom ?? "", "Stock (permintaan)": r.sap ?? "", "Stock WMS": r.wms, Selisih: r.diff ?? "",
+          Material: r.sku, Product: productName(r), UOM: r.uom ?? "", "Stock (permintaan)": r.sap ?? "", "Stock WMS": r.wms,
           "Jumlah batch": r.batches.length, "Expired terdekat": r.batches.find((b) => b.expiry)?.expiry ?? "",
           Keterangan: !r.known ? "Material tidak ada di master item" : r.wms === 0 ? "Tidak ada stok di gudang" : "",
         })),
