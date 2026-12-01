@@ -1,9 +1,10 @@
 /** Lacak batch → Daftar batch per SKU (lib/trace-sku.ts): reading a pasted request, batches per material, the reply sheets. */
 import { strict as assert } from 'node:assert';
 import {
-  buildSkuReport, parseQty, parseSkuRequest, skuReplyRows, skuReplyTsv, skuReportSheets, skuReportTotals,
+  buildSkuReport, parseQty, parseSkuRequest, skuReplyTsv, skuReportSheets, skuReportTotals, skuSummaryRows,
   type SkuItem, type SkuStock,
 } from '../lib/trace-sku';
+import { SUMMARY_HEADERS } from '../lib/near-expired';
 
 let passed = 0, failed = 0;
 function test(name: string, fn: () => void) {
@@ -25,7 +26,7 @@ const EMAIL = [
 
 const stock = (over: Partial<SkuStock> = {}): SkuStock => ({
   bin_code: 'CA10A02', zone: 'CA', sku: '550058593', description: 'Advance AX5 15W-40 12x0.8L', uom: 'CAR',
-  batch_lot: '14H26JJ', quantity: 40, expiry_date: '2030-08-14', days_remaining: 1367, held: 0, ...over,
+  batch_lot: '14H26JJ', quantity: 40, expiry_date: '2030-08-14', received_date: null, days_remaining: 1367, held: 0, ...over,
 });
 const ITEMS: SkuItem[] = [
   { sku: '550058593', description: 'Advance AX5 15W-40 12x0.8L', uom: 'CAR', shelf_life_months: null },
@@ -107,25 +108,42 @@ test('a request without stock figures is not compared', () => {
   assert.equal(t.sap, null); assert.equal(t.diff, null); assert.equal(t.differing, 0);
 });
 
-test('the reply: one line per material + batch, nothing asked is missing, three sheets', () => {
+test('the reply: the file\'s eight columns, one line per batch + expiry + GR date, a Grand Total', () => {
   const rows = buildSkuReport(parseSkuRequest(EMAIL), STOCK, ITEMS, 48);
-  const reply = skuReplyRows(rows);
-  assert.equal(reply.length, 2 + 3 + 1 + 1);
-  assert.deepEqual(reply[0], { Material: '550058593', Product: 'Adv4TAX515W40SLMA2_12*0.8L_A04W', 'Batch number': '14H26JJ', 'Production date': '2026-08-14',
-    'Expired date': '2030-08-14', Qty: 52, UOM: 'CAR', 'Stock (permintaan)': 3474, 'Stock WMS': 82, Keterangan: '' });
-  assert.equal(reply[1].Keterangan, '4 ditahan / karantina');
-  assert.match(String(reply[3].Keterangan), /Tgl produksi dihitung dari expired − umur simpan/);
-  assert.match(String(reply[4].Keterangan), /Batch tidak tercatat; Expired tidak tercatat/);
-  assert.equal(reply[5].Keterangan, 'Tidak ada stok di gudang'); assert.equal(reply[5].Qty, 0);
-  assert.equal(reply[6].Keterangan, 'Material tidak ada di master item');
-  const sheets = skuReportSheets(rows);
-  assert.deepEqual(Object.keys(sheets), ['Batch per material', 'Ringkasan', 'Per bin']);
-  assert.equal(sheets.Ringkasan.length, 4); assert.equal(sheets.Ringkasan[0].Selisih, -3392); assert.equal(sheets.Ringkasan[0]['Expired terdekat'], '2030-08-14');
-  assert.equal(sheets['Per bin'].length, 6);
-  const tsv = skuReplyTsv(rows).split('\n');
-  assert.equal(tsv[0], 'Material\tProduct\tBatch number\tProduction date\tExpired date\tQty');
-  assert.equal(tsv[1], '550058593\tAdv4TAX515W40SLMA2_12*0.8L_A04W\t14H26JJ\t2026-08-14\t2030-08-14\t52');
-  assert.equal(tsv.length, 8);
+  const reply = skuSummaryRows(rows, '2026-11-24');
+  assert.equal(reply.length, 5); // 2 + 3; a material with nothing on hand has no line, like the pivot
+  assert.deepEqual(Object.keys(reply[0]), [...SUMMARY_HEADERS]);
+  assert.deepEqual(reply[0], {
+    item: '550044709', Description: 'Adv4TAX5Sc10W30SLMB_12*0.8L_A04W', Batch: '14H26JJ', 'Expired Date': '1930-08-14',
+    'GR date': '', 'Aging Expired': '96 Year, 3 Month, 10 Days lewat', 'Aging day': '', Total: 6,
+  });
+  assert.deepEqual(reply.map((r) => [r.item, r.Batch, r.Total]), [
+    ['550044709', '14H26JJ', 6], ['550044709', '12658123', 100], ['550044709', '', 2],
+    ['550058593', '14H26JJ', 52], ['550058593', '02K26JJ', 30],
+  ]);
+  const sheets = skuReportSheets(rows, '2026-11-24');
+  assert.deepEqual(sheets.extra.map((s) => s.name), ['Ringkasan', 'Per bin']);
+  assert.equal(sheets.summary.length, 5);
+  assert.equal(sheets.extra[0].rows.length, 4); assert.equal(sheets.extra[0].rows[0].Selisih, -3392);
+  assert.equal(sheets.extra[0].rows[0]['Expired terdekat'], '2030-08-14');
+  assert.equal(sheets.extra[1].rows.length, 6);
+  const tsv = skuReplyTsv(rows, '2026-11-24').split('\n');
+  assert.equal(tsv[0], SUMMARY_HEADERS.join('\t'));
+  assert.equal(tsv[1], ['550044709', 'Adv4TAX5Sc10W30SLMB_12*0.8L_A04W', '14H26JJ', '1930-08-14', '', '96 Year, 3 Month, 10 Days lewat', '', 6].join('\t'));
+  assert.equal(tsv[6], ['Grand Total', '', '', '', '', '', '', 190].join('\t'));
+  assert.equal(tsv.length, 7);
+});
+
+test('GR date is part of the identity: one batch received twice is two lines, each aged from its own GR', () => {
+  const s = [
+    stock({ bin_code: 'CA10A02', quantity: 10, received_date: '2026-11-20' }),
+    stock({ bin_code: 'CA10A03', quantity: 5, received_date: '2026-11-22' }),
+  ];
+  const rows = buildSkuReport(parseSkuRequest('550058593'), s, ITEMS, 48);
+  assert.deepEqual(rows[0].batches.map((b) => [b.gr, b.qty]), [['2026-11-20', 10], ['2026-11-22', 5]]);
+  const summary = skuSummaryRows(rows, '2026-11-24');
+  assert.deepEqual(summary.map((r) => [r['GR date'], r['Aging day'], r.Total]),
+    [['2026-11-20', '0 Month,  4 Days', 10], ['2026-11-22', '0 Month,  2 Days', 5]]);
 });
 
 console.log(`\n  ${passed} passed, ${failed} failed\n`);

@@ -7,6 +7,7 @@
  * Pure functions, no I/O.
  */
 import { addMonths, batchMfgDate, expiryCheck, MISMATCH_LABEL } from "@/lib/batch-code";
+import { SUMMARY_HEADERS, buildSummaryRows, summaryTotal, type SummaryRow } from "@/lib/near-expired";
 import type { SheetRow } from "@/lib/trace";
 
 export type SkuRequest = {
@@ -61,12 +62,15 @@ export function parseSkuRequest(text: string): SkuRequest[] {
 
 export type SkuStock = {
   bin_code: string; zone: string; sku: string; description: string; uom: string | null;
-  batch_lot: string; quantity: number; expiry_date: string | null; days_remaining: number | null; held: number;
+  batch_lot: string; quantity: number; expiry_date: string | null; received_date: string | null;
+  days_remaining: number | null; held: number;
 };
 export type SkuItem = { sku: string; description: string; uom: string | null; shelf_life_months: number | null };
 
 export type BatchLine = {
   sku: string; batch: string; expiry: string | null; days: number | null;
+  /** GR date (received_date): the summary's own grouping column */
+  gr: string | null;
   /** production date, and where it comes from: the batch code, or expiry minus shelf life */
   mfg: string | null; mfgSource: "batch" | "shelf_life" | null;
   qty: number; held: number; bins: { code: string; qty: number }[];
@@ -106,13 +110,14 @@ export function buildSkuReport(requests: SkuRequest[], stock: SkuStock[], items:
     const shelf = Number(item?.shelf_life_months) > 0 ? Number(item!.shelf_life_months) : defaultShelfLife;
     const m = new Map<string, BatchLine>();
     for (const s of rows) {
-      const k = `${s.batch_lot}|${s.expiry_date ?? ""}`;
+      const gr = s.received_date ? s.received_date.slice(0, 10) : null;
+      const k = `${s.batch_lot}|${s.expiry_date ?? ""}|${gr ?? ""}`;
       let b = m.get(k);
       if (!b) {
         const coded = batchMfgDate(s.batch_lot);
         const check = expiryCheck(s.batch_lot, s.expiry_date, shelf);
         b = {
-          sku: r.sku, batch: s.batch_lot, expiry: s.expiry_date, days: s.days_remaining,
+          sku: r.sku, batch: s.batch_lot, expiry: s.expiry_date, days: s.days_remaining, gr,
           mfg: coded ?? (s.expiry_date ? addMonths(s.expiry_date.slice(0, 10), -shelf) : null),
           mfgSource: coded ? "batch" : s.expiry_date ? "shelf_life" : null,
           qty: 0, held: 0, bins: [],
@@ -126,7 +131,8 @@ export function buildSkuReport(requests: SkuRequest[], stock: SkuStock[], items:
       const bin = b.bins.find((x) => x.code === s.bin_code);
       if (bin) bin.qty += q; else b.bins.push({ code: s.bin_code, qty: q });
     }
-    const batches = [...m.values()].sort((a, b) => (a.expiry ?? "9999").localeCompare(b.expiry ?? "9999") || a.batch.localeCompare(b.batch));
+    const batches = [...m.values()].sort((a, b) => (a.expiry ?? "9999").localeCompare(b.expiry ?? "9999")
+      || a.batch.localeCompare(b.batch) || (a.gr ?? "").localeCompare(b.gr ?? ""));
     for (const b of batches) b.bins.sort((x, y) => x.code.localeCompare(y.code));
     const wms = batches.reduce((s, b) => s + b.qty, 0);
     return {
@@ -152,47 +158,45 @@ const productName = (r: SkuReportRow) => r.name ?? r.description ?? "";
 export const binText = (b: BatchLine) => b.bins.map((x) => `${x.code} (${x.qty})`).join(", ");
 
 /**
- * The reply itself: one line per material + batch + expiry, the material's
- * own figures repeated on each of its lines so the sheet can be filtered. A
- * material with nothing on hand still has a line, so nothing asked is missing.
+ * The reply itself in the file's own shape: one line per item + batch + expiry
+ * + GR date, aging printed the way the workbook's formulas print it. A material
+ * with nothing on hand has no line, exactly like the pivot.
  */
-export function skuReplyRows(rows: SkuReportRow[]): SheetRow[] {
-  return rows.flatMap((r): SheetRow[] => {
-    const head = { Material: r.sku, Product: productName(r) };
-    if (r.batches.length === 0) {
-      return [{ ...head, "Batch number": "", "Production date": "", "Expired date": "", Qty: 0, UOM: r.uom ?? "",
-        "Stock (permintaan)": r.sap ?? "", "Stock WMS": 0, Keterangan: r.known ? "Tidak ada stok di gudang" : "Material tidak ada di master item" }];
-    }
-    return r.batches.map((b) => ({
-      ...head, "Batch number": b.batch, "Production date": b.mfg ?? "", "Expired date": b.expiry ?? "", Qty: b.qty, UOM: r.uom ?? "",
-      "Stock (permintaan)": r.sap ?? "", "Stock WMS": r.wms,
-      Keterangan: [
-        b.mfgSource === "shelf_life" ? "Tgl produksi dihitung dari expired − umur simpan" : "",
-        !b.batch ? "Batch tidak tercatat" : "", !b.expiry ? "Expired tidak tercatat" : "",
-        b.held > 0 ? `${b.held} ditahan / karantina` : "", b.note ?? "",
-      ].filter(Boolean).join("; "),
-    }));
-  });
+export function skuSummaryRows(rows: SkuReportRow[], today: string): SummaryRow[] {
+  return buildSummaryRows(rows.flatMap((r) => r.batches.map((b) => ({
+    sku: r.sku, description: productName(r), batch: b.batch, expiry: b.expiry, received: b.gr, qty: b.qty,
+  }))), today);
 }
 
-export function skuReportSheets(rows: SkuReportRow[]): Record<string, SheetRow[]> {
+export type SkuReportSheets = { summary: SummaryRow[]; extra: { name: string; rows: SheetRow[] }[] };
+
+export function skuReportSheets(rows: SkuReportRow[], today: string): SkuReportSheets {
   return {
-    "Batch per material": skuReplyRows(rows),
-    Ringkasan: rows.map((r) => ({
-      Material: r.sku, Product: productName(r), UOM: r.uom ?? "", "Stock (permintaan)": r.sap ?? "", "Stock WMS": r.wms, Selisih: r.diff ?? "",
-      "Jumlah batch": r.batches.length, "Expired terdekat": r.batches.find((b) => b.expiry)?.expiry ?? "",
-      Keterangan: !r.known ? "Material tidak ada di master item" : r.wms === 0 ? "Tidak ada stok di gudang" : "",
-    })),
-    "Per bin": rows.flatMap((r) => r.batches.flatMap((b) => b.bins.map((x) => ({
-      Material: r.sku, Product: productName(r), "Batch number": b.batch, "Production date": b.mfg ?? "", "Expired date": b.expiry ?? "",
-      Bin: x.code, Qty: x.qty, UOM: r.uom ?? "",
-    })))),
+    summary: skuSummaryRows(rows, today),
+    extra: [
+      {
+        name: "Ringkasan",
+        rows: rows.map((r) => ({
+          Material: r.sku, Product: productName(r), UOM: r.uom ?? "", "Stock (permintaan)": r.sap ?? "", "Stock WMS": r.wms, Selisih: r.diff ?? "",
+          "Jumlah batch": r.batches.length, "Expired terdekat": r.batches.find((b) => b.expiry)?.expiry ?? "",
+          Keterangan: !r.known ? "Material tidak ada di master item" : r.wms === 0 ? "Tidak ada stok di gudang" : "",
+        })),
+      },
+      {
+        name: "Per bin",
+        rows: rows.flatMap((r) => r.batches.flatMap((b) => b.bins.map((x) => ({
+          Material: r.sku, Product: productName(r), "Batch number": b.batch, "Production date": b.mfg ?? "", "Expired date": b.expiry ?? "",
+          Bin: x.code, Qty: x.qty, UOM: r.uom ?? "",
+        })))),
+      },
+    ],
   };
 }
 
-/** The reply as tab-separated text, to paste straight into an e-mail or a sheet. */
-export function skuReplyTsv(rows: SkuReportRow[]): string {
-  const cols = ["Material", "Product", "Batch number", "Production date", "Expired date", "Qty"] as const;
-  const lines = skuReplyRows(rows).map((r) => cols.map((c) => String(r[c] ?? "")).join("\t"));
-  return [cols.join("\t"), ...lines].join("\n");
+/** The reply as tab-separated text, to paste straight into an e-mail or a sheet: the file's eight columns and its Grand Total. */
+export function skuReplyTsv(rows: SkuReportRow[], today: string): string {
+  const body = skuSummaryRows(rows, today);
+  const out = body.map((r) => SUMMARY_HEADERS.map((c) => String(r[c] ?? "")).join("\t"));
+  if (body.length > 0) out.push(["Grand Total", "", "", "", "", "", "", summaryTotal(body)].join("\t"));
+  return [SUMMARY_HEADERS.join("\t"), ...out].join("\n");
 }

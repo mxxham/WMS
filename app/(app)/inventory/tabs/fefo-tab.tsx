@@ -7,6 +7,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Table, Td, Th } from "@/components/ui/table";
 import { findIssues } from "@/lib/data-quality";
 import { SHELF_BUCKETS, shelfBucket } from "@/lib/inventory-view";
+import { buildSummaryRows } from "@/lib/near-expired";
 import { cn, fmtDate, fmtDateTime, fmtNum } from "@/lib/utils";
 import type { FefoLine } from "../page";
 import { StatusIcon } from "@/components/ui/status-icon";
@@ -61,15 +62,14 @@ export function FefoTab({ lines, nearDays, days, exceptions, picks, error, shelf
   const compliance = picks ? ((picks - exceptions.length) / picks) * 100 : null;
 
   async function exportNear() {
-    // Loaded on click: the Excel library (~140 kB) is not part of the page.
-    const XLSX = await import("xlsx");
-    const book = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(book, XLSX.utils.json_to_sheet(groups.map((g) => ({
-      item: g.sku, Description: g.description, Batch: g.batch, "Expired Date": g.expiry, "GR date": g.gr ?? "",
-      "Aging Expired": g.days < 0 ? `lewat ${-g.days} hari` : ageText(t, g.expiry), "Aging day": g.gr ? ageText(g.gr, t) : "",
-      "Sisa hari": g.days, Total: g.qty, Ditahan: g.held, Bin: g.bins.join(", "),
-    }))), "Near expired");
-    XLSX.writeFile(book, `near_expired_${t}.xlsx`);
+    // The same shape as the Shell file's "summary near expired" sheet: the card's
+    // rows, its eight columns, its aging text and a Grand Total.
+    const { downloadSummaryWorkbook } = await import("@/lib/summary-workbook");
+    const source = lines.filter((l) => l.expiry_date && l.days_remaining !== null && l.days_remaining <= nearDays);
+    const summary = buildSummaryRows(source.map((l) => ({
+      sku: l.sku, description: l.description, batch: l.batch_lot, expiry: l.expiry_date, received: l.received_date, qty: Number(l.quantity),
+    })), t);
+    await downloadSummaryWorkbook(summary, `summary_near_expired_${t}.xlsx`);
   }
 
   const tiles: [string, string, string, boolean?][] = [
