@@ -5,6 +5,7 @@ import { fetchAll } from "@/lib/fetch-all";
 import { unstable_cache } from "next/cache";
 import { PageHeader } from "@/components/app/page-header";
 import { TabsNav } from "@/components/app/tabs-nav";
+import { pageAllowed } from "@/components/app/nav-config";
 import { parsePolicy } from "@/lib/inventory-control";
 import { InventoryClient, type EmptyRackBin, type InvLine, type OpenTask } from "./inventory-client";
 import { FefoTab, type FefoException } from "./tabs/fefo-tab";
@@ -179,11 +180,13 @@ export default async function InventoryPage({ searchParams }: { searchParams: Pr
   }
 
   async function reconTab(reconId?: string, view?: string, inv?: string) {
+    // "Cek rak" opens Stock Opname Rak for the selected SKUs; only a job with that page gets the button.
+    const canCheckRack = pageAllowed(user.job, "/stockopname");
     const { data: runsRaw } = await supabase.from("stock_recon_summary").select("*").order("created_at", { ascending: false }).limit(30);
     const runs = (runsRaw ?? []) as ReconSummary[];
     const run = reconId ? runs.find((r) => r.id === reconId) : undefined;
     if (!reconId || !run) {
-      return <ReconTab runs={runs} selected={reconId ?? null} lines={null} moves={[]} ships={[]} shipError={null} prev={null} prevAsOf={null} />;
+      return <ReconTab runs={runs} selected={reconId ?? null} lines={null} moves={[]} ships={[]} shipError={null} prev={null} prevAsOf={null} canCheckRack={canCheckRack} />;
     }
     // The reconciliation made just before this one: its gap per SKU shows which differences keep coming back.
     const before = runs.find((r) => r.created_at < run.created_at) ?? null;
@@ -205,7 +208,7 @@ export default async function InventoryPage({ searchParams }: { searchParams: Pr
       : null;
     return (
       <ReconTab runs={runs} selected={run.id} lines={lines} moves={moves} ships={(match.data ?? []) as ShipMatch[]} shipError={match.error?.message ?? null}
-        prev={prev} prevAsOf={before?.as_of ?? null} view={view} inv={inv} />
+        prev={prev} prevAsOf={before?.as_of ?? null} view={view} inv={inv} canCheckRack={canCheckRack} />
     );
   }
 

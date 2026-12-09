@@ -67,6 +67,55 @@ export const bayOf = (bin: string): number | null => parseLocation(bin)?.bay ?? 
 /** "CB07A02" → level 'A', for the level filter; null for anything else. */
 export const levelOf = (bin: string): string | null => parseLocation(bin)?.level ?? null;
 
+/**
+ * The rows the search box shows: any of its terms in the bin, SKU, batch or description. Several SKUs
+ * pasted at once therefore light up every row of this rack they belong to; no term shows every row.
+ */
+export function matchesSearch(r: CheckRow, terms: string[]): boolean {
+  if (terms.length === 0) return true;
+  const hay = [r.bin, r.line?.sku, r.line?.batch_lot, r.line?.description].map((v) => (v ?? "").toUpperCase());
+  return terms.some((t) => hay.some((v) => v.includes(t)));
+}
+
+/** One stock line of a searched SKU, at the location it is in. */
+export type SkuBinLine = { bin: string; batch_lot: string; expiry_date: string | null; quantity: number; reserved: number; held: number };
+/** Everything one searched SKU has: each bin, the totals, MIA beside it, and whether the item master knows it. */
+export type SkuStock = {
+  sku: string; description: string | null; known: boolean;
+  total: number; reserved: number; held: number; mia: number;
+  lines: SkuBinLine[];
+};
+
+/**
+ * The searched SKUs everywhere — any rack, staging, quarantine — in the order searched: one block per
+ * SKU with every bin it is in and its totals. A SKU with nothing is kept with no lines: on a SAP
+ * reconciliation that is the line that matters (SAP has it, WMS does not). MIA is counted beside the
+ * stock, never in it, because it is not on the shelves.
+ */
+export function groupSkuStock(
+  skus: string[], lines: StockLine[], names: Map<string, string>, mia: Record<string, number> = {},
+): SkuStock[] {
+  const by = new Map<string, StockLine[]>();
+  for (const l of lines) {
+    if (!(Number(l.quantity) > 0)) continue;
+    const list = by.get(l.sku);
+    if (list) list.push(l); else by.set(l.sku, [l]);
+  }
+  return skus.map((sku) => {
+    const mine = (by.get(sku) ?? []).sort((a, b) => compareBins(a.bin_code, b.bin_code) || inBin(a, b));
+    const rows: SkuBinLine[] = mine.map((l) => ({
+      bin: l.bin_code, batch_lot: l.batch_lot, expiry_date: l.expiry_date,
+      quantity: Number(l.quantity), reserved: Number(l.reserved), held: Number(l.held),
+    }));
+    const sum = (f: (r: SkuBinLine) => number) => rows.reduce((n, r) => n + f(r), 0);
+    return {
+      sku, description: names.get(sku) ?? mine[0]?.description ?? null, known: names.has(sku) || mine.length > 0,
+      total: sum((r) => r.quantity), reserved: sum((r) => r.reserved), held: sum((r) => r.held),
+      mia: Number(mia[sku] ?? 0), lines: rows,
+    };
+  });
+}
+
 /** What was typed on an existing line. Base = the quantity the line had when the typing began. */
 export type Edit = { sku?: string; qty?: string; batch?: string; expiry?: string; base: number };
 /** A line added to a bin: stock found there that the system does not have. */

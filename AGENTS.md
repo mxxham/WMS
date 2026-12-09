@@ -431,6 +431,13 @@ Second app behind the same login; spec `docs/CKB_3PL.md` — read it before touc
   18 Nov 2026):** every save writes one append-only `rack_check_reports` row in the same transaction (aisle totals measured
   by the database; the page's summary and system-vs-shelf lines stored as sent). No edit, delete or truncate, even for the
   owner. SQL test 108.
+  **Multi-SKU search (9 Dec 2026):** the search box takes a list of SKUs — pasted from a Rekonsiliasi SAP column
+  (one per line, or comma / semicolon / space) — and Enter or `Cari semua rak` shows the bins of all of them across
+  every rack at once (`lib/sku-search.ts`, max 100; `loadSkus`, `groupSkuStock` in `lib/stockcheck*.ts`): per SKU every
+  bin with batch, expiry, quantity, reserved and hold, the totals, MIA beside the stock (never in it), and an SKU with
+  no stock kept on the list — the only-in-SAP line. A rack is still checked and saved on its own: the result opens the
+  rack with that SKU filtered (`?sku=`), the search follows to the next rack, and Rekonsiliasi SAP's bulk bar links the
+  selected SKUs into the same search. `tests/stockcheck-sku-search.test.ts`.
 - **Staging (0134, `/staging`, `lib/staging.ts`, spec `docs/superpowers/specs/2026-11-08-staging-handling-design.md`)**:
   a Rekap inbound `STAGE-IN` row (`stagingCode`: any code starting `STAG`) is the `STAGING` bin; a blank `BIN Location`
   is "belum diisi", never staging. `putaway_import_arrival` posts rows into the `STAGING` bin (only that one; floor

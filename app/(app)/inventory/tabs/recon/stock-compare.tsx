@@ -17,6 +17,7 @@ import {
 } from "@/lib/sap-compare";
 import { cn, fmtDate, fmtDateTime, fmtNum } from "@/lib/utils";
 import type { ReconClaim } from "@/lib/recon-claim";
+import { MAX_SEARCH_SKUS } from "@/lib/sku-search";
 import { ClaimChip, GapTrend } from "./extras";
 import { ManagerReport } from "./manager-report";
 import type { PrevGap, ReconLine, ReconSummary, SapMove } from "./types";
@@ -55,10 +56,12 @@ function GapBar({ gap, max }: { gap: number; max: number }) {
   );
 }
 
-export function StockCompare({ run, lines, moves, prev, prevAsOf, person, onInvestigate }: {
+export function StockCompare({ run, lines, moves, prev, prevAsOf, person, onInvestigate, canCheckRack }: {
   run: ReconSummary; lines: ReconLine[]; moves: SapMove[]; prev: PrevGap | null; prevAsOf: string | null; person: string;
   /** opens Investigasi selisih (0129) for one SKU */
   onInvestigate: (sku: string) => void;
+  /** the account's job can open Stock Opname Rak: the selected SKUs get a "Cek rak" button */
+  canCheckRack: boolean;
 }) {
   const router = useRouter();
   const [filter, setFilter] = useState<FilterKey>("diff");
@@ -235,7 +238,7 @@ export function StockCompare({ run, lines, moves, prev, prevAsOf, person, onInve
       </p>
 
       {editable && picked.size > 0 && (
-        <BulkBar skus={[...picked]} lines={lines} person={person} onClear={() => setPicked(new Set())} />
+        <BulkBar skus={[...picked]} lines={lines} person={person} onClear={() => setPicked(new Set())} canCheckRack={canCheckRack} />
       )}
       {shown.length === 0 ? <p className="rounded-md bg-white p-4 text-sm text-ok">Tidak ada SKU untuk filter ini.</p> : (
         <>
@@ -524,7 +527,9 @@ function MiaChip({ qty }: { qty: number | undefined }) {
 }
 
 /** Several SKUs at once: the same explanation, or a recount request, for each selected SKU. */
-function BulkBar({ skus, lines, person, onClear }: { skus: string[]; lines: ReconLine[]; person: string; onClear: () => void }) {
+function BulkBar({ skus, lines, person, onClear, canCheckRack }: {
+  skus: string[]; lines: ReconLine[]; person: string; onClear: () => void; canCheckRack: boolean;
+}) {
   const router = useRouter();
   const [cause, setCause] = useState<CauseCode | "">("");
   const [remark, setRemark] = useState("");
@@ -568,6 +573,17 @@ function BulkBar({ skus, lines, person, onClear }: { skus: string[]; lines: Reco
           onConfirm={() => run((l) => sb.rpc("request_recon_counts", { p_line_id: l.id, p_by_name: person }), "diminta hitung ulang")}>
           Minta hitung ulang
         </ConfirmButton>
+        {/* All the selected differences looked up in Stock Opname Rak at once: one search, every rack. */}
+        {canCheckRack && (
+          <>
+            <Link className="inline-flex h-9 items-center rounded-md border border-steel-300 bg-white px-3 text-sm hover:bg-steel-100"
+              title="Buka Stock Opname Rak dengan SKU yang dipilih sekaligus"
+              href={`/stockopname?sku=${picked.slice(0, MAX_SEARCH_SKUS).map((l) => l.sku).join(",")}`}>
+              Cek rak {fmtNum(Math.min(picked.length, MAX_SEARCH_SKUS))} SKU
+            </Link>
+            {picked.length > MAX_SEARCH_SKUS && <span className="text-xs text-steel-500">Sekali cari maksimal {fmtNum(MAX_SEARCH_SKUS)} SKU.</span>}
+          </>
+        )}
         {!nameOk && <span className="text-xs text-warn">Isi nama Anda di atas dulu.</span>}
         {msg && <span className={cn("text-xs", msg.ok ? "text-ok" : "text-bad")}>{msg.text}</span>}
       </div>

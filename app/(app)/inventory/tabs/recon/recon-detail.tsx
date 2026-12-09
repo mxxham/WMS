@@ -19,9 +19,9 @@ import type { PrevGap, ReconLine, ReconSummary, SapMove, ShipMatch } from "./typ
 
 type View = "stok" | "kirim" | "mb51";
 
-export function ReconDetail({ run, lines, moves, ships, shipError, prev, prevAsOf, initialView, initialInv }: {
+export function ReconDetail({ run, lines, moves, ships, shipError, prev, prevAsOf, initialView, initialInv, canCheckRack }: {
   run: ReconSummary; lines: ReconLine[]; moves: SapMove[]; ships: ShipMatch[]; shipError: string | null;
-  prev: PrevGap | null; prevAsOf: string | null; initialView?: string; initialInv?: string;
+  prev: PrevGap | null; prevAsOf: string | null; initialView?: string; initialInv?: string; canCheckRack: boolean;
 }) {
   const router = useRouter();
   const [person, setPerson] = usePersonName();
@@ -113,7 +113,7 @@ export function ReconDetail({ run, lines, moves, ships, shipError, prev, prevAsO
         {open && <div className="pb-2"><PersonNameField id="lperson" value={person} onChange={setPerson} /></div>}
       </div>
 
-      {view === "stok" && <StockCompare run={run} lines={lines} moves={moves} prev={prev} prevAsOf={prevAsOf} person={person} onInvestigate={investigate} />}
+      {view === "stok" && <StockCompare run={run} lines={lines} moves={moves} prev={prev} prevAsOf={prevAsOf} person={person} onInvestigate={investigate} canCheckRack={canCheckRack} />}
       {view === "kirim" && <ShipmentMatch run={run} rows={ships} error={shipError} person={person} />}
       {view === "mb51" && <Mb51List moves={moves} />}
 

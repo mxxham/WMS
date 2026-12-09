@@ -11,10 +11,11 @@ import { PersonNameField, usePersonName } from "@/components/app/person-name";
 import { MANUAL_REASONS, REASON_CODES, type ReasonCode } from "@/lib/inventory-control";
 import { cn, fmtNum } from "@/lib/utils";
 import {
-  bayOf, buildCheckRows, changesOf, diffOf, levelOf, multiSkuBins, payloadOf, reportPayload, summarize,
-  type Added, type CheckRow, type Edit, type StockLine,
+  aisleOfBin, bayOf, buildCheckRows, changesOf, diffOf, groupSkuStock, levelOf, matchesSearch, multiSkuBins, payloadOf, reportPayload, summarize,
+  type Added, type CheckRow, type Edit, type SkuStock, type StockLine,
 } from "@/lib/stockcheck";
-import { loadAisle } from "@/lib/stockcheck-data";
+import { loadAisle, loadSkus } from "@/lib/stockcheck-data";
+import { parseSkuList, skuTermsOf } from "@/lib/sku-search";
 import { DiffChips, ReviewSummary } from "./review-summary";
 
 
@@ -31,21 +32,29 @@ const today = () => new Date().toLocaleDateString("sv-SE", { timeZone: "Asia/Jak
  * One aisle, bin by bin. Every stock line has its quantity, batch and expiry as inputs, filled with what
  * the system holds: change what the shelf shows and the line lights up. Nothing is saved until Simpan:
  * all changes go to the database in one save (apply_rack_check), all or none.
+ *
+ * The search box takes a list of SKUs (pasted from a SAP reconciliation): Enter searches them across
+ * every rack in one go and shows where each sits, so all the differences are on one page; the rack
+ * below still shows the current aisle, filtered by the same box, and is still saved on its own.
  */
-export function StockCheckClient({ aisle, aisles, bins, lines, items }: {
+export function StockCheckClient({ aisle, aisles, bins, lines, items, initialSearch }: {
   aisle: string; aisles: string[]; bins: string[]; lines: StockLine[]; items: Item[];
+  initialSearch: { skus: string[]; rows: SkuStock[] } | null;
 }) {
   const router = useRouter();
   const [person, setPerson] = usePersonName();
   const [edits, setEdits] = useState<Record<string, Edit>>({});
   const [added, setAdded] = useState<Added[]>([]);
   const [reason, setReason] = useState<ReasonCode>("COUNT_VARIANCE");
-  const [query, setQuery] = useState("");
+  const [query, setQuery] = useState(initialSearch ? initialSearch.skus.join(", ") : "");
   const [hideEmpty, setHideEmpty] = useState(false);
   const [level, setLevel] = useState<string>("all");
   const [result, setResult] = useState<{ text: string; warnings: Warn[] } | null>(null);
   const [busy, setBusy] = useState<"aisle" | "all" | null>(null);
   const [fileError, setFileError] = useState<string | null>(null);
+  const [search, setSearch] = useState<{ skus: string[]; rows: SkuStock[] } | null>(initialSearch);
+  const [searchBusy, setSearchBusy] = useState(false);
+  const [searchMsg, setSearchMsg] = useState<string | null>(null);
 
   const rows = useMemo(() => buildCheckRows(bins, lines), [bins, lines]);
   const skus = useMemo(() => new Map(items.map((i) => [i.sku, i.description])), [items]);
@@ -61,15 +70,46 @@ export function StockCheckClient({ aisle, aisles, bins, lines, items }: {
       cartons: withStock.reduce((n, r) => n + Number(r.line!.quantity), 0) };
   }, [levelRows]);
 
-  const q = query.trim().toUpperCase();
+  // The box is a list: SKUs pasted from a SAP reconciliation (lines, commas, semicolons, spaces).
+  const terms = useMemo(() => parseSkuList(query), [query]);
+  const searchable = useMemo(() => skuTermsOf(terms, (sku) => skus.has(sku)), [terms, skus]);
   const visible = rows.filter((r) => {
     if (level !== "all" && levelOf(r.bin) !== level) return false;
-    if (q) return [r.bin, r.line?.sku, r.line?.batch_lot, r.line?.description].some((v) => (v ?? "").toUpperCase().includes(q));
+    if (terms.length) return matchesSearch(r, terms);
     if (hideEmpty && !r.line && !added.some((a) => a.bin === r.bin)) return false;
     return true;
   });
   const lastOfBin = (i: number) => visible[i + 1]?.bin !== visible[i].bin;
   const pending = changes.length + problems.length + stale.length;
+
+  // ---- search across every rack ------------------------------------------------------------------
+  async function searchSkus(wanted: string[]) {
+    setSearchMsg(null); setSearchBusy(true);
+    try {
+      const { lines: skuLines, mia } = await loadSkus(createClient(), wanted);
+      setSearch({ skus: wanted, rows: groupSkuStock(wanted, skuLines, skus, mia) });
+      const u = new URL(window.location.href);
+      u.searchParams.set("sku", wanted.join(","));
+      window.history.replaceState(null, "", u.toString());
+    } catch (e) {
+      setSearchMsg((e as Error).message);
+    } finally {
+      setSearchBusy(false);
+    }
+  }
+  function runSearch() {
+    if (searchable.length === 0) {
+      setSearchMsg("Tidak ada SKU di kotak cari: ketik atau tempel nomor SKU — boleh beberapa, dipisah baris, koma atau spasi.");
+      return;
+    }
+    void searchSkus(searchable);
+  }
+  function closeSearch() {
+    setSearch(null); setSearchMsg(null);
+    const u = new URL(window.location.href);
+    u.searchParams.delete("sku");
+    window.history.replaceState(null, "", u.toString());
+  }
 
   // ---- editing ----------------------------------------------------------------------------------
   function setField(r: CheckRow, field: "sku" | "qty" | "batch" | "expiry", value: string) {
@@ -107,6 +147,7 @@ export function StockCheckClient({ aisle, aisles, bins, lines, items }: {
       warnings: r.warnings ?? [],
     });
     resetAll();
+    if (search) void searchSkus(search.skus);
     router.refresh();
     return null;
   }
@@ -133,6 +174,8 @@ export function StockCheckClient({ aisle, aisles, bins, lines, items }: {
   }
 
   const noSave = changes.length === 0 || problems.length > 0 || stale.length > 0 || newMulti.length > 0;
+  // A rack is still checked on its own; the search follows to the next rack so the same SKUs stay in view.
+  const skuParam = search ? `&sku=${encodeURIComponent(search.skus.join(","))}` : "";
   let bay: number | null = null;
 
   return (
@@ -142,7 +185,7 @@ export function StockCheckClient({ aisle, aisles, bins, lines, items }: {
           <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Pilih rak">
             <span className="text-sm font-medium text-steel-700">Rak</span>
             {aisles.map((a) => (
-              <a key={a} href={`/stockopname?aisle=${a}`} aria-current={a === aisle ? "page" : undefined}
+              <a key={a} href={`/stockopname?aisle=${a}${skuParam}`} aria-current={a === aisle ? "page" : undefined}
                 onClick={(e) => { if (a !== aisle && pending > 0 && !window.confirm("Ada perubahan yang belum disimpan. Pindah rak dan buang perubahan itu?")) e.preventDefault(); }}
                 className={cn("inline-flex h-10 min-w-12 items-center justify-center rounded-md border px-3 font-cond text-lg font-semibold",
                   a === aisle ? "border-ckb bg-ckb text-white" : "border-steel-300 bg-white text-steel hover:bg-steel-100")}>
@@ -151,11 +194,14 @@ export function StockCheckClient({ aisle, aisles, bins, lines, items }: {
             ))}
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            <div className="relative w-72 max-w-full">
-              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-steel-500" />
-              <Input aria-label="Cari bin, SKU, batch" placeholder="Cari bin, SKU, batch" value={query} className="pl-9"
-                onChange={(e) => setQuery(e.target.value)} />
-            </div>
+            <form className="flex min-w-0 flex-1 items-center gap-2 md:flex-none" onSubmit={(e) => { e.preventDefault(); runSearch(); }}>
+              <div className="relative min-w-56 flex-1 md:w-72 md:flex-none">
+                <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-steel-500" />
+                <Input aria-label="Cari bin, SKU, batch, atau beberapa SKU" placeholder="Cari bin, SKU, batch — atau tempel beberapa SKU" value={query} className="pl-9"
+                  onChange={(e) => setQuery(e.target.value)} />
+              </div>
+              <Button type="submit" variant="outline" size="sm" disabled={searchBusy}>{searchBusy ? "Mencari…" : "Cari semua rak"}</Button>
+            </form>
             <div>
               <Label htmlFor="stockcheck-level">Level</Label>
               <Select id="stockcheck-level" value={level} onChange={(e) => setLevel(e.target.value)} className="h-9 w-20">
@@ -173,6 +219,12 @@ export function StockCheckClient({ aisle, aisles, bins, lines, items }: {
                 <Download className="h-4 w-4" />{busy === "all" ? "Menyiapkan…" : "Excel semua rak"}</Button>
             </div>
           </div>
+          {searchable.length > 0 && !search && (
+            <p className="text-xs text-steel-500">
+              Tekan Enter (atau Cari semua rak) untuk mencari {searchable.length > 1 ? `${fmtNum(searchable.length)} SKU` : `SKU ${searchable[0]}`} di semua rak sekaligus.
+            </p>
+          )}
+          {searchMsg && <p role="alert" className="text-sm text-bad">{searchMsg}</p>}
           <p className="text-sm text-steel-500 tabular">
             Rak {aisle}{level !== "all" ? ` · level ${level}` : ""}: {fmtNum(stats.bins)} bin · {fmtNum(stats.lines)} baris stok · {fmtNum(stats.cartons)} karton menurut sistem · {fmtNum(stats.empty)} bin kosong.
             Ubah jumlah, batch atau expired di baris; simpan sekali di bawah.
@@ -180,6 +232,8 @@ export function StockCheckClient({ aisle, aisles, bins, lines, items }: {
           {fileError && <p role="alert" className="text-sm text-bad">{fileError}</p>}
         </CardContent>
       </Card>
+
+      {search && <SearchResults search={search} aisle={aisle} aisles={aisles} pending={pending} onPick={setQuery} onClose={closeSearch} />}
 
       {result && (
         <div role="status" className="space-y-1 rounded-md border border-ok bg-ok/10 p-3 text-sm">
@@ -203,7 +257,9 @@ export function StockCheckClient({ aisle, aisles, bins, lines, items }: {
           <div role="row" className={cn("hidden border-b border-steel-100 bg-steel-100/60 px-3 py-2 text-xs font-semibold text-steel-700 md:grid md:gap-x-2", GRID)}>
             <span>Bin</span><span>SKU fisik</span><span>Batch</span><span>Expired</span><span className="text-right">Qty sistem</span><span>Qty fisik</span><span>Status</span>
           </div>
-          {visible.length === 0 && <p className="p-4 text-sm text-steel-500">{rows.length === 0 ? `Tidak ada bin di rak ${aisle}.` : "Tidak ada baris yang cocok."}</p>}
+          {visible.length === 0 && <p className="p-4 text-sm text-steel-500">{rows.length === 0 ? `Tidak ada bin di rak ${aisle}.`
+            : search ? `Tidak ada baris yang cocok di rak ${aisle} — lihat hasil cari semua rak di atas.`
+            : "Tidak ada baris yang cocok."}</p>}
           {visible.map((r, i) => {
             const l = r.line;
             const b = bayOf(r.bin);
@@ -369,5 +425,87 @@ export function StockCheckClient({ aisle, aisles, bins, lines, items }: {
         Baris yang dipesan wave terbuka tidak bisa ganti SKU, batch atau expired. Jumlah boleh diubah: wave yang kekurangan stok akan tampil stok kurang.
       </p>
     </>
+  );
+}
+
+/** The search across every rack: totals, then one block per SKU with every bin it is in. */
+function SearchResults({ search, aisle, aisles, pending, onPick, onClose }: {
+  search: { skus: string[]; rows: SkuStock[] }; aisle: string; aisles: string[]; pending: number;
+  onPick: (sku: string) => void; onClose: () => void;
+}) {
+  const totals = search.rows.reduce(
+    (t, s) => ({ lines: t.lines + s.lines.length, qty: t.qty + s.total, missing: t.missing + (s.lines.length ? 0 : 1) }),
+    { lines: 0, qty: 0, missing: 0 },
+  );
+  return (
+    <Card>
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-steel-100 bg-steel-100/60 px-3 py-2">
+        <h2 className="font-cond text-lg font-semibold text-steel-900">Hasil cari semua rak</h2>
+        <span className="text-sm text-steel-500 tabular">
+          {fmtNum(search.rows.length)} SKU · {fmtNum(totals.lines)} baris stok · {fmtNum(totals.qty)} karton menurut sistem
+        </span>
+        {totals.missing > 0 && <span className="text-sm font-semibold text-bad">{fmtNum(totals.missing)} SKU tanpa stok</span>}
+        <button type="button" className="ml-auto inline-flex h-8 items-center gap-1 rounded px-2 text-sm text-steel-700 hover:bg-steel-100" onClick={onClose}>
+          <X className="h-4 w-4" />Tutup
+        </button>
+      </div>
+      <div className="divide-y divide-steel-100">
+        {search.rows.map((s) => <SkuSearchBlock key={s.sku} s={s} aisle={aisle} aisles={aisles} pending={pending} onPick={onPick} />)}
+      </div>
+      <p className="px-3 pb-2 pt-1 text-xs text-steel-500">
+        Koreksi tetap per rak: buka raknya, baris SKU itu sudah tersaring. Satu simpan = satu rak.
+      </p>
+    </Card>
+  );
+}
+
+/** One searched SKU: every bin it is in, its totals, and the way to the rack it must be checked on. */
+function SkuSearchBlock({ s, aisle, aisles, pending, onPick }: {
+  s: SkuStock; aisle: string; aisles: string[]; pending: number; onPick: (sku: string) => void;
+}) {
+  return (
+    <div>
+      <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1 px-3 pt-2">
+        <b className="font-cond text-lg tabular">{s.sku}</b>
+        <span className="min-w-0 truncate text-sm">{s.description ?? "Tidak ada di master item"}</span>
+        {!s.known && <span className="rounded bg-bad/15 px-1.5 py-0.5 text-xs font-semibold text-bad">tidak ada di master</span>}
+        <span className="ml-auto text-sm tabular"><b className={s.total ? "" : "text-steel-500"}>{fmtNum(s.total)}</b> karton</span>
+        {s.reserved > 0 && <span className="rounded bg-warn/20 px-1.5 py-0.5 text-xs font-semibold" title="Dipesan wave terbuka">dipesan {fmtNum(s.reserved)}</span>}
+        {s.held > 0 && <span className="rounded bg-warn px-1.5 py-0.5 text-xs font-semibold text-ink" title="Stok hold">hold {fmtNum(s.held)}</span>}
+        {s.mia > 0 && <span className="rounded bg-warn/25 px-1.5 py-0.5 text-xs font-semibold" title="Stok di MIA, bukan di rak">MIA {fmtNum(s.mia)}</span>}
+      </div>
+      {s.lines.length === 0 ? (
+        <p className="px-3 pb-2 pt-1 text-sm italic text-steel-500">
+          {s.mia > 0 ? `Tidak ada di rak mana pun. Di MIA ${fmtNum(s.mia)} karton (tidak dihitung sebagai stok rak).` : "Tidak ada stok di WMS."}
+        </p>
+      ) : (
+        <div className="px-3 pb-2 pt-1">
+          {s.lines.map((l) => {
+            const rack = aisleOfBin(l.bin);
+            const onRack = aisles.includes(rack);
+            return (
+              <div key={`${l.bin}|${l.batch_lot}|${l.expiry_date ?? ""}`}
+                className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5 border-b border-steel-100/70 py-1 text-sm last:border-0">
+                <span className="w-20 font-cond font-semibold tabular">{l.bin}</span>
+                <span className="text-xs text-steel-500">batch {l.batch_lot || "–"} · exp {l.expiry_date ?? "–"}</span>
+                <span className="tabular"><b>{fmtNum(l.quantity)}</b> karton</span>
+                {l.reserved > 0 && <span className="text-xs text-steel-700">dipesan {fmtNum(l.reserved)}</span>}
+                {l.held > 0 && <span className="text-xs font-semibold text-steel-700">hold {fmtNum(l.held)}</span>}
+                <span className="ml-auto text-xs">
+                  {rack === aisle ? (
+                    <button type="button" className="underline" onClick={() => onPick(s.sku)}>Lihat di rak ini</button>
+                  ) : onRack ? (
+                    <a className="underline" href={`/stockopname?aisle=${rack}&sku=${encodeURIComponent(s.sku)}`}
+                      onClick={(e) => { if (pending > 0 && !window.confirm("Ada perubahan yang belum disimpan. Pindah rak dan buang perubahan itu?")) e.preventDefault(); }}>
+                      Cek rak {rack}
+                    </a>
+                  ) : <span className="text-steel-500">bukan rak</span>}
+                </span>
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </div>
   );
 }
