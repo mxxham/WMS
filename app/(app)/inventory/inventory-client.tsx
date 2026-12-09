@@ -282,7 +282,12 @@ export function InventoryClient({ packed, tasks, initialQuery, initialAbc, initi
                 <Fragment key={r.sku}>
                   <tr className="cursor-pointer hover:bg-paper" onClick={() => toggle(r.sku)}>
                     <Td>{open.has(r.sku) ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}</Td>
-                    <Td className="font-semibold">{r.sku}</Td>
+                    <Td className="font-semibold">
+                      <Link href={`/item/${encodeURIComponent(r.sku)}`} onClick={(e) => e.stopPropagation()}
+                        className="underline decoration-dotted underline-offset-2 hover:text-ckb" title="Riwayat barang">
+                        {r.sku}
+                      </Link>
+                    </Td>
                     <Td className="text-xs">{r.description}</Td>
                     <Td>{r.abc ?? "–"}</Td>
                     <Td className="text-right font-semibold tabular">{fmtNum(r.total)} <span className="text-xs font-normal text-steel-500">{r.uom}</span></Td>

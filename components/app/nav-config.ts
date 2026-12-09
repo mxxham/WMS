@@ -87,6 +87,7 @@ const under = (path: string, href: string) => path === href || path.startsWith(h
 export function pageAllowed(job: Job, path: string): boolean {
   if (path === "/" || OPEN_PATHS.some((p) => under(path, p))) return true;
   if (under(path, "/bin")) return pageAllowed(job, "/scan");
+  if (under(path, "/item")) return pageAllowed(job, "/trace");
   if (path === "/audit") return pageAllowed(job, "/audit/picking") || pageAllowed(job, "/audit/putaway");
   let best: NavLink | null = null;
   for (const l of LINKS) if (under(path, l.href) && (!best || l.href.length > best.href.length)) best = l;

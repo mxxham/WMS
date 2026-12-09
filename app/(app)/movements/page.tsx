@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { requirePage } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 import { movementQuery, type MovementFilters } from "@/lib/movement-query";
@@ -92,7 +93,7 @@ export default async function MovementsPage({ searchParams }: { searchParams: Pr
               <tr key={m.id}>
                 <Td className="whitespace-nowrap">{jakartaDateTime(m.created_at)}</Td>
                 <Td><TypeBadge type={m.type} /></Td>
-                <Td title={m.items?.description}>{m.items?.sku}<div className="max-w-[16rem] truncate text-xs text-steel-500">{m.items?.description}</div></Td>
+                <Td title={m.items?.description}>{m.items?.sku ? <Link href={`/item/${encodeURIComponent(m.items.sku)}`} className="underline decoration-dotted underline-offset-2 hover:text-ckb" title="Riwayat barang">{m.items.sku}</Link> : "–"}<div className="max-w-[16rem] truncate text-xs text-steel-500">{m.items?.description}</div></Td>
                 <Td>{m.batch_lot || "–"}<div className="text-xs text-steel-500">{fmtDay(m.expiry_date)}</div></Td>
                 <Td className="whitespace-nowrap text-right"><Qty m={m} /></Td>
                 <Td className="whitespace-nowrap"><Route m={m} /></Td>
@@ -108,7 +109,7 @@ export default async function MovementsPage({ searchParams }: { searchParams: Pr
           {rows.map((m) => (
             <li key={m.id} className="rounded-lg bg-white p-3 text-sm">
               <div className="flex items-center justify-between gap-2"><TypeBadge type={m.type} /><Qty m={m} /></div>
-              <div className="mt-2 font-semibold">{m.items?.sku} <span className="font-normal text-steel-500">{m.items?.description}</span></div>
+              <div className="mt-2 font-semibold">{m.items?.sku ? <Link href={`/item/${encodeURIComponent(m.items.sku)}`} className="underline decoration-dotted underline-offset-2">{m.items.sku}</Link> : "–"} <span className="font-normal text-steel-500">{m.items?.description}</span></div>
               <div className="text-xs text-steel-500">Batch {m.batch_lot || "–"} · exp {fmtDay(m.expiry_date)}</div>
               <div className="mt-1"><Route m={m} /></div>
               {(reasonOf(m) || m.note) && <div className="mt-1 text-xs">{reasonOf(m) && <b>{reasonOf(m)}{m.note ? " · " : ""}</b>}{m.note}</div>}

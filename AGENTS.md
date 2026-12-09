@@ -503,6 +503,17 @@ Second app behind the same login; spec `docs/CKB_3PL.md` — read it before touc
   signature, are ignored). One line per material + batch + expiry; production date from the batch code, else expiry
   minus the item's shelf life and labelled as an estimate. Read-only, queried from the browser in groups of 100 SKUs.
   WMS stock here is every location (rack, staging, quarantine), compared with the quoted figure as WMS minus request.
+- **Riwayat barang (`/item/[sku]`, `lib/item-history.ts`, `lib/item-history-data.ts`, `tests/item-history.test.ts`)**:
+  one item's whole transaction record — the traceability sheet a principal or an auditor asks for, and the mass balance
+  they check first: opening + received − shipped ± adjustments = on hand, with any gap printed as a number, never
+  smoothed. It is a report over `movements`, not a second ledger: `loadItemReport` reads the ledger once and the page and
+  `/api/item/[sku]/export` both derive from `itemSheets`, so screen and .xlsx cannot disagree. The filters (date window,
+  type, batch, bin, free text) narrow the **stock card only**; the summary, one-up (receipts + transporter), one-down
+  (shipment + DO + planned vs loaded truck), the batch ladder and the exceptions are always all-time. `movements.ref_id` is
+  polymorphic and is read as a receipt id **only** on `type = 'inbound'`; a picking row still carries no SKU of its own, so
+  one-down keys on shipment alone. On hand is `inventory_detail_all` (MIA included, so the identity holds) and MIA is
+  surfaced as an exception instead. `pageAllowed` maps `/item` → `/trace` the way `/bin` maps to `/scan`: hiding the link
+  is not authorization, RLS is. Entry points are the SKU cell on Inventory → `Per SKU` and on `Mutasi`.
 - **`npm test` chain had `&&&&`** from 1d1c966 to 9 Nov (the whole chain failed with a shell syntax error, so nothing
   ran). After editing the chain, run `npm test` once and check it gets past the first file.
 - **WMS sheet `on hand` = `Qty` + `putaway`** (morning stock incl. yesterday's putaway, the app's inbounds and the day's
