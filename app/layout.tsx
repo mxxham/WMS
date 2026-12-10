@@ -9,11 +9,31 @@ import "@fontsource/ibm-plex-sans-condensed/700.css";
 import "./globals.css";
 import { BRAND } from "@/config/brand";
 
+// The canonical site: Open Graph / Twitter read it to build the WhatsApp link preview.
+const SITE_URL = "https://ckb-wms-v2.vercel.app";
+
 // "only light": browser and OS auto-dark features (Android "darken web pages", Chrome auto dark mode,
 // Firefox/Zen website dark mode) leave the app alone; darkreader-lock does the same for Dark Reader engines.
 export const metadata: Metadata = {
+  metadataBase: new URL(SITE_URL),
   title: `${BRAND.appName} · ${BRAND.site}`,
   description: `${BRAND.appName}: label bin, scan, alokasi FEFO, dan stok gudang ${BRAND.site}`,
+  openGraph: {
+    title: `${BRAND.appName} · ${BRAND.site}`,
+    description: `${BRAND.appName}: label bin, scan, alokasi FEFO, dan stok gudang ${BRAND.site}`,
+    url: "/",
+    siteName: BRAND.appName,
+    type: "website",
+    images: [
+      { url: "/og-login.png", width: 1200, height: 630, alt: `Login ${BRAND.appName} — ${BRAND.site}` },
+    ],
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: `${BRAND.appName} · ${BRAND.site}`,
+    description: `${BRAND.appName}: label bin, scan, alokasi FEFO, dan stok gudang ${BRAND.site}`,
+    images: ["/og-login.png"],
+  },
   other: { "darkreader-lock": "lock" },
 };
 export const viewport: Viewport = { width: "device-width", initialScale: 1, themeColor: "#032741", colorScheme: "only light" };

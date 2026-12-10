@@ -1,9 +1,32 @@
 import Link from "next/link";
+import type { Metadata } from "next";
 import { BRAND } from "@/config/brand";
 import { ABOUT } from "@/components/app/about-copy";
 import { FloorLine, FloorPhoto } from "@/components/floor/floor";
 import { LoginForm } from "./login-form";
 import { loginRequired } from "@/lib/auth-route";
+
+/** WhatsApp reads Open Graph on the pasted link to show its preview card (the login page). */
+export const metadata: Metadata = {
+  title: `Masuk · ${BRAND.appName}`,
+  description: `Masuk ke ${BRAND.appName}: stok, picking, stock take dan housekeeping, dari satu tempat masuk. ${BRAND.site}`,
+  openGraph: {
+    title: `Masuk · ${BRAND.appName}`,
+    description: `Masuk ke ${BRAND.appName}: stok, picking, stock take dan housekeeping, dari satu tempat masuk. ${BRAND.site}`,
+    url: "/login",
+    siteName: ABOUT.name,
+    type: "website",
+    images: [
+      { url: "/og-login.png", width: 1200, height: 630, alt: `Login ${BRAND.appName} — ${BRAND.site}` },
+    ],
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: `Masuk · ${BRAND.appName}`,
+    description: `Masuk ke ${BRAND.appName}: stok, picking, stock take dan housekeeping, dari satu tempat masuk. ${BRAND.site}`,
+    images: ["/og-login.png"],
+  },
+};
 
 /**
  * Sign in, read like the warehouse floor (components/floor): the CKB floor in navy on the left, and one
