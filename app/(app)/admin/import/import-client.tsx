@@ -25,13 +25,7 @@ import { cn, fmtNum } from "@/lib/utils";
 
 type Skipped = { bin_code: string; sku: string; quantity: number | null; reason: "CKB" | "TIDAK_ADA" | "RENCANA" };
 const SKIP_REASON: Record<Skipped["reason"], string> = { CKB: "rak CKB 3PL", TIDAK_ADA: "bin tidak ada", RENCANA: "rak belum dibangun" };
-// 0147: stock the Block C rule would refuse is still imported (it is physically there) and listed for a person to move.
-type SiteWarning = { bin_code: string; sku: string; quantity: number | null; reason: "BLOCKC_DI_OSO5" | "SLOT_LAIN" | "SLOT_TANPA_SKU" };
-const SITE_REASON: Record<SiteWarning["reason"], string> = {
-  BLOCKC_DI_OSO5: "SKU Block C ada di rak Oso 5: pindahkan ke slotnya",
-  SLOT_LAIN: "slot Block C ini untuk SKU lain",
-  SLOT_TANPA_SKU: "slot Block C belum punya SKU",
-};
+// 0165: Block C is generic storage now, so no row can break a Block C rule; the file is booked as the stock of record.
 
 import { detectImportKind, declaredTotal, opnameLabel, countColumnFill, IMPORT_KIND_LABEL, type ImportKind } from "@/lib/import-kind";
 
@@ -58,7 +52,6 @@ export function ImportClient() {
   const [result, setResult] = useState<string | null>(null);
   // 0132: rows the database would not book (CKB 3PL racks, bins that do not exist or are not built yet).
   const [skipped, setSkipped] = useState<Skipped[]>([]);
-  const [siteWarnings, setSiteWarnings] = useState<SiteWarning[]>([]);
   const [error, setError] = useState<string | null>(null);
 
   function loadSheet(book: XLSX.WorkBook, name: string) {
@@ -123,13 +116,10 @@ export function ImportClient() {
     if (error) { setError(error.message); return error.message; }
     const skip = (res.skipped ?? []) as Skipped[];
     setSkipped(skip);
-    const siteWarn = (res.site_warnings ?? []) as SiteWarning[];
-    setSiteWarnings(siteWarn);
     setResult(`${mode === "replace" ? "Stok diganti dengan isi file" : "Stok diperbarui"}: ${fmtNum(res.rows)} baris diproses, ${fmtNum(res.movements)} mutasi penyesuaian dibuat. ${counts.error} baris error tidak diimpor.`
       // 0143: a full import holds nothing back; holds left by earlier imports are settled by the file.
       + (res.settled ? ` ${fmtNum(res.settled)} baris yang dulu ditahan impor sudah diputuskan mengikuti file ini.` : "")
-      + (skip.length ? ` ${fmtNum(skip.length)} baris dilewati karena lokasinya bukan rak Shell yang ada (lihat di bawah).` : "")
-      + (siteWarn.length ? ` ${fmtNum(siteWarn.length)} baris melanggar aturan Block C: tetap dicatat karena barangnya ada, tapi perlu dipindahkan (lihat di bawah).` : ""));
+      + (skip.length ? ` ${fmtNum(skip.length)} baris dilewati karena lokasinya bukan rak Shell yang ada (lihat di bawah).` : ""));
     setStep("done");
     router.refresh();
     return null;
@@ -290,28 +280,13 @@ export function ImportClient() {
               </ul>
             </div>
           )}
-          {siteWarnings.length > 0 && (
-            <div className="rounded-md border border-warn/40 bg-warn/5 p-3">
-              <p className="text-sm font-semibold">{fmtNum(siteWarnings.length)} baris melanggar aturan Block C</p>
-              <p className="mb-2 text-xs text-steel-500">Stok ini tetap dicatat karena barangnya memang ada di sana. SKU Block C tidak boleh berada di Oso 5, dan slot Block C hanya untuk SKU-nya.</p>
-              <ul className="space-y-1 text-sm">
-                {siteWarnings.map((k, i) => (
-                  <li key={`${k.bin_code}-${k.sku}-${i}`} className="flex flex-wrap gap-x-3">
-                    <span className="font-mono font-semibold">{k.bin_code}</span><span>{k.sku}</span>
-                    <span className="tabular">{fmtNum(Number(k.quantity ?? 0))} karton</span>
-                    <span className="text-steel-500">{SITE_REASON[k.reason]}</span>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          )}
           {mode === "replace" && (
             <StaleWavesNotice before={new Date().toLocaleDateString("sv-SE")}
               intro="Stok sekarang sama dengan file WMS, yang sudah memuat barang yang diambil. Tugas terbuka wave lama ini tetap menahan stok dan Bin To Bin-nya dihitung sebagai stok masuk, jadi rencana hari ini akan salah sampai wave ini diselesaikan atau dibatalkan." />
           )}
           <div className="flex gap-2">
             <Button variant="outline" onClick={downloadReport}>Unduh laporan masalah</Button>
-            <Button onClick={() => { setStep("upload"); setRows([]); setResult(null); setSkipped([]); setSiteWarnings([]); }}>Import file lain</Button>
+            <Button onClick={() => { setStep("upload"); setRows([]); setResult(null); setSkipped([]); }}>Import file lain</Button>
           </div>
         </CardContent></Card>
       )}
