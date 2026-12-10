@@ -1,9 +1,9 @@
 import Link from "next/link";
 import type { TablerIcon } from "@tabler/icons-react";
 import {
-  IconArrowDownRight, IconArrowUpRight, IconBox, IconCalendarOff, IconCalendarTime, IconCalendarX,
+  IconArrowDownRight, IconArrowUpRight, IconBox,
   IconChevronRight, IconCircleCheck, IconClipboardCheck, IconClipboardList, IconPackage,
-  IconRoute, IconTruck, IconBuildingWarehouse, IconLock,
+  IconRoute, IconTruck, IconBuildingWarehouse,
 } from "@tabler/icons-react";
 import { requirePage } from "@/lib/auth";
 import { pageAllowed } from "@/components/app/nav-config";
@@ -13,7 +13,6 @@ import { createClient, createServiceClient } from "@/lib/supabase/server";
 import { fetchAll } from "@/lib/fetch-all";
 import { PageHeader } from "@/components/app/page-header";
 import { Sparkline } from "@/components/dashboard/Sparkline";
-import { StackedBar } from "@/components/dashboard/StackedBar";
 import { ExpiryBadge } from "@/components/ui/badge";
 import { Table, Td, Th } from "@/components/ui/table";
 import { NEAR_EXPIRY_DAYS, expiryStatus } from "@/config/warehouse";
@@ -149,14 +148,14 @@ const SHELF_FILL: Record<string, string> = {
 /** ABC classes on the Coastal Blues ramp (no plate: the owner moved bars off the pale accent). */
 const ABC_FILL: Record<string, string> = { A: "#01497C", B: "#2A6F97", C: "#468FAF", "–": "#A3B2BE" };
 
-type Tone = "bad" | "warn" | "wait" | "ok";
 const PANEL = "flex flex-col overflow-hidden rounded-xl bg-white shadow-[0_1px_2px_rgba(3,39,65,0.05)] ring-1 ring-steel-100";
-const TONE_TILE: Record<Tone, string> = { bad: "bg-bad/10 text-bad", warn: "bg-warn/10 text-warn", wait: "bg-ckb/10 text-ckb-dark", ok: "bg-ok/10 text-ok" };
-const TONE_FILL: Record<Tone, string> = { bad: "bg-bad", warn: "bg-warn", wait: "bg-ckb", ok: "bg-ok" };
-const TONE_DOT: Record<Tone, string> = { bad: "bg-bad", warn: "bg-warn", wait: "bg-ckb", ok: "bg-ok" };
-const TONE_RANK: Record<Tone, number> = { bad: 0, warn: 1, wait: 2, ok: 3 };
 
-type AttentionItem = { key: string; label: string; detail: string; count: number; unit: string; tone: Tone; href: string; icon: TablerIcon };
+/**
+ * A job that finished or a score that cleared its target: the one list on the dashboard that
+ * reports nothing but good news. A figure below target is never turned into a "win" — it stays
+ * in Mutu & kendali, where the target line makes it readable.
+ */
+type WinItem = { key: string; label: string; detail: string; value: string; unit: string; href: string; icon: TablerIcon };
 const RISKY_ROWS = 25;
 /**
  * Shelf-life bucket edges, read out of SHELF_BUCKETS rather than repeated:
@@ -184,7 +183,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
   const calRaw = Number((await searchParams).kalender);
   const calYears: CalRange = (CAL_RANGES as readonly number[]).includes(calRaw) ? (calRaw as CalRange) : 2;
   const [summaryResult, todayTasks, recentTasks, moves, audits, { count: openCounts }, { data: todayWaves }, cycleApplied,
-    { count: pendingApprovals }, { count: activeHolds }, { count: openReceipts }, { data: lastRecon }, pickFirsts, { data: auditCounts }, { data: policyRaw }, fefo, volRows, volInRows] = await Promise.all([
+    { data: lastRecon }, pickFirsts, { data: policyRaw }, fefo, volRows, volInRows] = await Promise.all([
     // One RPC instead of two full-table fetches (bin_summary ~2,970 rows, inventory_detail
     // one row per stock identity) plus the in-JS aggregates: the same numbers, counted in SQL.
     supabase.rpc("dashboard_summary", {
@@ -207,12 +206,8 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
     supabase.from("waves").select("status").eq("planned_date", today),
     fetchAll<{ system_qty: number | null; variance_qty: number | null; tolerance: number; closed_at: string | null }>((a, b) =>
       supabase.from("count_accuracy").select("system_qty, variance_qty, tolerance, closed_at").gte("closed_at", accSince).order("id").range(a, b)),
-    supabase.from("adjustment_requests").select("id", { count: "exact", head: true }).eq("status", "PENDING"),
-    supabase.from("stock_holds").select("id", { count: "exact", head: true }).eq("status", "ACTIVE"),
-    supabase.from("receipts").select("id", { count: "exact", head: true }).in("status", ["OPEN", "CHECKED"]),
     supabase.from("stock_recon_summary").select("as_of, accuracy_pct, open_diffs").order("as_of", { ascending: false }).limit(1).maybeSingle(),
     fetchAll<{ result: string; audited_at: string | null }>((a, b) => supabase.from("pick_audit_first").select("result, audited_at").gte("audited_at", accSince).order("task_id").range(a, b)),
-    supabase.rpc("pick_audit_counts"),
     supabase.rpc("inventory_policy"),
     // A slow or failing count must never take the dashboard down: the tile shows "–" instead.
     getFefoCompliance().catch(() => null),
@@ -252,13 +247,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
   const riskyCount = Number(riskyStats.count);
   const riskyQty = Number(riskyStats.qty);
   const expiredRowsCount = Number(riskyStats.expired_count);
-  const expiredRowsQty = Number(riskyStats.expired_qty);
-  const nearRowsCount = Number(riskyStats.near_count);
-  const nearRowsQty = Number(riskyStats.near_qty);
-  const nearRowsSkus = Number(riskyStats.near_skus);
-  const nearRowsMinDays = Number(riskyStats.near_min_days ?? 0);
   const riskyShown = riskyStats.rows;
-  const noDate = Number(summary.stock.no_date_rows);
   const noDateQty = Number(summary.stock.no_date_qty);
 
   // ---- Today ---------------------------------------------------------------
@@ -266,6 +255,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
   const picksDone = picks.filter((t) => t.status === "COMPLETED").length;
   const repl = todayTasks.filter((t) => t.task_type === "REPLENISH" && t.status !== "CANCELLED");
   const replDone = repl.filter((t) => t.status === "COMPLETED").length;
+  const replQty = repl.reduce((s, t) => s + (t.status === "COMPLETED" ? Number(t.actual_quantity ?? t.quantity) : 0), 0);
   // Cancelled waves were never going to run: they are not part of today's plan.
   const planWaves = (todayWaves ?? []).filter((w) => w.status !== "CANCELLED");
   const wavesDone = planWaves.filter((w) => w.status === "COMPLETED").length;
@@ -300,11 +290,6 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
   const stagedQty = Number(summary.staging.qty);
   const oldestStaged = summary.staging.oldest_received_date;
   const stagedDays = oldestStaged ? Math.floor((todayStart.getTime() - new Date(`${oldestStaged}T00:00:00+07:00`).getTime()) / 86_400_000) : null;
-  // Staging aging, weighted by quantity: <1 hari / 1-2 hari / 3+ hari from received_date.
-  const stagedAging = { "<1": Number(summary.staging.aging.lt1), "1-2": Number(summary.staging.aging.d1_2), "3+": Number(summary.staging.aging.d3p) };
-  // True only when at least one staged row carries a received date: with no dates
-  // the bucket break-down would be an empty bar, so the UI gets a quiet note instead.
-  const stagedAgingKnown = stagedAging["<1"] + stagedAging["1-2"] + stagedAging["3+"] > 0;
 
   // ---- Accuracy (last 30 days) ---------------------------------------------
   const acc = (k: Audit["kind"]) => {
@@ -316,17 +301,12 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
   const fefoN = fefo?.n ?? 0;
   const fefoBad = fefo?.bad ?? 0;
   const fefoOk = fefoN - fefoBad;
-  const pickTarget = parsePolicy(policyRaw).pick_accuracy_target_pct;
   const pickPctAcc = pickAcc.n ? (pickAcc.ok / pickAcc.n) * 100 : null;
   const putPctAcc = putAcc.n ? (putAcc.ok / putAcc.n) * 100 : null;
   const fefoPct = fefo ? (fefoN ? (fefoOk / fefoN) * 100 : 100) : null;
-  // FEFO violations per zone (aisle): top 6 + "lainnya", share of all violations.
-  const fefoZoneEntries = Object.entries(fefo?.byZone ?? {}).sort((a, b) => b[1] - a[1]);
-  const fefoZoneTotal = fefoZoneEntries.reduce((s, [, c]) => s + c, 0);
-  const fefoZoneTop = fefoZoneEntries.slice(0, 6);
-  const fefoZoneLainnya = fefoZoneEntries.slice(6).reduce((s, [, c]) => s + c, 0);
-  const fefoZoneRows: [string, number][] = [...fefoZoneTop];
-  if (fefoZoneLainnya > 0) fefoZoneRows.push(["Lainnya", fefoZoneLainnya]);
+  const policy = parsePolicy(policyRaw);
+  const pickTarget = policy.pick_accuracy_target_pct;
+  const iraTarget = policy.ira_target_pct;
   const pct = (x: { n: number; ok: number }) => (x.n ? `${Math.round((x.ok / x.n) * 1000) / 10}%` : "–");
   const recentPicks = recentTasks.filter((t) => t.task_type === "PICK");
   const deviated = recentPicks.filter((t) =>
@@ -397,67 +377,55 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
     qty: Number(t.qty), pallets: Number(t.pallets), bins: Number(t.bins),
   }));
 
-  // ---- What needs a hand right now -------------------------------------------
-  const attention: AttentionItem[] = [];
-  if (expiredRowsCount) attention.push({
-    key: "expired", label: "Stok sudah expired", tone: "bad", icon: IconCalendarX, href: "#risiko",
-    detail: `${fmtNum(expiredRowsQty)} karton · ${expiredRowsCount} posisi · pisahkan sebelum picking`,
-    count: expiredRowsCount, unit: "posisi",
+  // ---- What already got done ------------------------------------------------
+  // Deliberately one-sided: finished work and scores that cleared their target. A figure below
+  // target is never dressed up as a win — it stays in Mutu & kendali, drawn against its target.
+  const wins: WinItem[] = [];
+  if (picksDone) wins.push({
+    key: "picks", label: "Tugas pick selesai", icon: IconCircleCheck, href: `/waves?date=${today}`,
+    detail: `${fmtNum(cartonsPosted)} karton terposting${picks.length ? ` dari ${fmtNum(picks.length)} tugas hari ini` : ""}`,
+    value: fmtNum(picksDone), unit: "tugas",
   });
-  if (fefoBad) attention.push({
-    key: "fefo", label: "Pick tidak mengikuti FEFO", tone: "bad", icon: IconRoute, href: "/inventory?tab=fefo",
-    detail: `${fmtNum(fefoBad)} dari ${fmtNum(fefoN)} pick rak · ${fmtNum(dec1(fefoN ? (fefoBad / fefoN) * 100 : 0), 1)}% tidak FEFO`,
-    count: fefoBad, unit: "pick",
+  if (wavesDone) wins.push({
+    key: "waves", label: "Wave tuntas", icon: IconTruck, href: `/waves?date=${today}`,
+    detail: wavesDone === planWaves.length ? "Semua wave hari ini sudah selesai" : `${fmtNum(wavesDone)} dari ${fmtNum(planWaves.length)} wave hari ini selesai`,
+    value: fmtNum(wavesDone), unit: "wave",
   });
-  if (nearRowsCount) attention.push({
-    key: "near", label: `Expired dalam ${NEAR_EXPIRY_DAYS} hari`, tone: "warn", icon: IconCalendarTime, href: "#risiko",
-    detail: `${fmtNum(nearRowsQty)} karton · ${nearRowsSkus} SKU · sisa umur terpendek ${fmtNum(nearRowsMinDays)} hari`,
-    count: nearRowsCount, unit: "posisi",
+  if (replDone) wins.push({
+    key: "repl", label: "Pickface diisi ulang", icon: IconBox, href: `/waves?date=${today}`,
+    detail: `${fmtNum(replQty)} karton dipindah ke bin pickface`,
+    value: fmtNum(replDone), unit: "tugas",
   });
-  if (activeHolds) attention.push({
-    key: "hold", label: "Stok ditahan", tone: "warn", icon: IconLock, href: "/inventory?tab=hold",
-    detail: "QC, rusak, investigasi, recall — tidak bisa dipicking",
-    count: activeHolds, unit: "hold",
+  if (todayFlow.masuk) wins.push({
+    key: "in", label: "Karton masuk hari ini", icon: IconArrowDownRight, href: `/audit/putaway?date=${today}`,
+    detail: "Penerimaan dan putaway yang sudah diposting",
+    value: fmtNum(todayFlow.masuk), unit: "karton",
   });
-  if (stagedDays !== null && stagedDays > 0) attention.push({
-    key: "staging", label: "Barang mengendap di staging", tone: "warn", icon: IconBox, href: "/inventory?tab=inap",
-    detail: `Tertua ${fmtDate(oldestStaged)} · ${stagedDays} hari belum masuk rak`,
-    count: stagedRows, unit: "baris",
+  if (todayFlow.keluar) wins.push({
+    key: "out", label: "Karton keluar hari ini", icon: IconArrowUpRight, href: `/waves?date=${today}`,
+    detail: "Picking yang sudah diposting ke stok",
+    value: fmtNum(todayFlow.keluar), unit: "karton",
   });
-  // shipmentsWaiting keeps the original total; per-state counts drive the stacked bar.
-  const shipReadyAudit = auditCounts?.ready_audit ?? 0;
-  const shipMismatch = auditCounts?.has_mismatch ?? 0;
-  const shipReadyLoad = auditCounts?.ready_load ?? 0;
-  const shipmentsWaiting = shipReadyAudit + shipMismatch + shipReadyLoad;
-  if (shipmentsWaiting) attention.push({
-    key: "shipments", label: "Shipment menunggu audit / muat", tone: "wait", icon: IconTruck, href: "/audit/picking",
-    detail: "Setiap baris harus lolos audit sebelum dimuat",
-    count: shipmentsWaiting, unit: "shipment",
+  if (pickAcc.n && pickPctAcc !== null && pickPctAcc >= pickTarget) wins.push({
+    key: "pick-acc", label: `Akurasi pick ${ACCURACY_DAYS} hari`, icon: IconClipboardCheck, href: "/audit/picking?tab=akurasi",
+    detail: `${fmtNum(pickAcc.ok)} dari ${fmtNum(pickAcc.n)} baris lolos audit pertama · target ≥ ${fmtNum(pickTarget, 1)}%`,
+    value: `${fmtNum(dec1(pickPctAcc), 1)}%`, unit: "audit",
   });
-  if (openCounts) attention.push({
-    key: "counts", label: "Tugas cycle count terbuka", tone: "wait", icon: IconClipboardList, href: "/inventory?tab=akurasi",
-    detail: "Hitung fisik sudah dibuka, belum ditutup",
-    count: openCounts, unit: "tugas",
+  if (putAcc.n && putPctAcc !== null && putPctAcc >= 99.5) wins.push({
+    key: "put-acc", label: `Akurasi putaway ${ACCURACY_DAYS} hari`, icon: IconPackage, href: "/audit/putaway",
+    detail: `${fmtNum(putAcc.ok)} dari ${fmtNum(putAcc.n)} penempatan diaudit benar · target ≥ 99,5%`,
+    value: `${fmtNum(dec1(putPctAcc), 1)}%`, unit: "audit",
   });
-  if (openReceipts) attention.push({
-    key: "receipts", label: "Penerimaan belum diposting", tone: "wait", icon: IconPackage, href: "/receiving",
-    detail: "Cocokkan dengan DO Shell lalu posting",
-    count: openReceipts, unit: "penerimaan",
+  if (fefoN > 0 && fefoBad === 0) wins.push({
+    key: "fefo", label: `FEFO ${ACCURACY_DAYS} hari`, icon: IconRoute, href: "/inventory?tab=fefo",
+    detail: `${fmtNum(fefoN)} pick rak, semuanya dari batch berumur terpendek`,
+    value: "100%", unit: "patuh",
   });
-  if (pendingApprovals) attention.push({
-    key: "approvals", label: "Adjustment menunggu persetujuan", tone: "wait", icon: IconClipboardCheck, href: "/inventory?tab=persetujuan",
-    detail: "Di atas batas, perlu orang lain menyetujui",
-    count: pendingApprovals, unit: "permintaan",
+  if (cycleApplied.length && qtyIra !== null && qtyIra >= iraTarget) wins.push({
+    key: "ira", label: `Akurasi stok ${ACCURACY_DAYS} hari`, icon: IconClipboardList, href: "/inventory?tab=akurasi",
+    detail: `${fmtNum(cycleOk)} dari ${fmtNum(cycleApplied.length)} bin tepat · target ≥ ${fmtNum(iraTarget, 1)}%`,
+    value: `${fmtNum(dec1(qtyIra), 1)}%`, unit: "IRA",
   });
-  if (noDate) attention.push({
-    key: "nodate", label: "Baris tanpa tanggal expired", tone: "wait", icon: IconCalendarOff, href: "/inventory?tab=fefo",
-    detail: `${fmtNum(noDateQty)} karton tidak bisa diurutkan FEFO`,
-    count: noDate, unit: "baris",
-  });
-  attention.sort((a, b) => TONE_RANK[a.tone] - TONE_RANK[b.tone] || b.count - a.count);
-  const attentionMax = Math.max(1, ...attention.map((a) => a.count));
-  const attentionBad = attention.filter((a) => a.tone === "bad").length;
-  const attentionWorst: Tone = attention.length === 0 ? "ok" : attention[0]!.tone;
 
   const dayName = todayStart.toLocaleDateString("id-ID", { weekday: "long", timeZone: "Asia/Jakarta" });
 
@@ -499,7 +467,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
 
   return (
     <main>
-      <PageHeader title="Dashboard gudang" live={["audits", "count_tasks", "stock_holds", "adjustment_requests", "receipts", "pick_audits", "shipment_loads"]} liveDebounceMs={5000} />
+      <PageHeader title="Dashboard gudang" live={["audits", "count_tasks", "pick_audits"]} liveDebounceMs={5000} />
       <div className="space-y-5 p-4 lg:p-8">
 
         {/* ---- Today: the plan, the flow, what is waiting on the dock ------------- */}
@@ -628,109 +596,52 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
           </p>
         </section>
 
-        {/* ---- What needs a hand right now --------------------------------------- */}
-        <section aria-labelledby="perhatian-title" className={PANEL}>
+        {/* ---- What already got done today, and the scores that cleared target --- */}
+        <section aria-labelledby="tuntas-title" className={PANEL}>
           <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2 px-4 pb-3 pt-4">
             <div className="min-w-0">
-              <div className="min-w-0">
-                <h2 id="perhatian-title" className="font-cond text-lg font-semibold leading-tight">Butuh perhatian sekarang</h2>
-                <p className="text-xs text-steel-500">Antrean dan penyimpangan yang menunggu orang — bukan sekadar angka.</p>
-              </div>
+              <h2 id="tuntas-title" className="font-cond text-lg font-semibold leading-tight">Yang sudah tuntas</h2>
+              <p className="text-xs text-steel-500">Pekerjaan hari ini yang sudah selesai, dan skor mutu yang sudah di atas target.</p>
             </div>
             <span className="inline-flex items-center gap-2 rounded-full bg-paper px-2.5 py-1 text-xs font-semibold text-steel-700 ring-1 ring-inset ring-steel-100">
-              <span aria-hidden className={cn("h-1.5 w-1.5 rounded-full", TONE_DOT[attentionWorst])} />
-              {attention.length === 0 ? "Tidak ada antrean" : `${fmtNum(attention.length)} hal${attentionBad ? ` · ${fmtNum(attentionBad)} bermasalah` : " · menunggu"}`}
+              <span aria-hidden className={cn("h-1.5 w-1.5 rounded-full", wins.length ? "bg-ok" : "bg-steel-400")} />
+              {wins.length ? `${fmtNum(wins.length)} capaian` : "Belum ada capaian"}
             </span>
           </div>
 
-          {attention.length === 0 ? (
+          {wins.length === 0 ? (
             <div className="flex items-center gap-3 border-t border-steel-100 px-4 py-5">
               <span aria-hidden className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-ok/10 text-ok"><IconCircleCheck className="h-5 w-5" /></span>
               <div>
-                <p className="font-cond text-base font-semibold">Tidak ada yang perlu dicek</p>
-                <p className="text-sm text-steel-500">Antrean persetujuan, hold, penerimaan tertunda, dan hitung terbuka semuanya kosong. Stok berisiko juga tidak ada.</p>
+                <p className="font-cond text-base font-semibold">Belum ada yang tuntas hari ini</p>
+                <p className="text-sm text-steel-500">Begitu pick, wave, atau penerimaan selesai, hasilnya muncul di sini. Skor mutu lengkap ada di panel Mutu &amp; kendali.</p>
               </div>
             </div>
           ) : (
             <ul className="grid gap-x-2 border-t border-steel-100 p-2 sm:grid-cols-2">
-              {attention.map((a) => (
-                <li key={a.key}>
-                  <Link href={a.href} className="group grid grid-cols-[auto_1fr_auto] items-center gap-3 rounded-lg px-2.5 py-2.5 transition-colors hover:bg-paper">
-                    <span aria-hidden className={cn("flex h-9 w-9 shrink-0 items-center justify-center rounded-lg", TONE_TILE[a.tone])}><a.icon className="h-[18px] w-[18px]" /></span>
+              {wins.map((w) => (
+                <li key={w.key}>
+                  <Link href={w.href} className="group grid grid-cols-[auto_1fr_auto] items-center gap-3 rounded-lg px-2.5 py-2.5 transition-colors hover:bg-paper">
+                    <span aria-hidden className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-ok/10 text-ok"><w.icon className="h-[18px] w-[18px]" /></span>
                     <span className="min-w-0">
-                      <span className="block text-sm font-medium text-steel">{a.label}</span>
-                      <span className="mt-0.5 block text-xs leading-snug text-steel-500">{a.detail}</span>
-                      <span aria-hidden className="mt-2 block h-[3px] overflow-hidden rounded-full bg-steel-300/45">
-                        <span className={cn("block h-full rounded-full", TONE_FILL[a.tone])} style={{ width: `${Math.max(4, (a.count / attentionMax) * 100)}%` }} />
+                      <span className="block text-sm font-medium text-steel">{w.label}</span>
+                      <span className="mt-0.5 block text-xs leading-snug text-steel-500">{w.detail}</span>
+                      <span aria-hidden className="mt-2 block h-[3px] overflow-hidden rounded-full bg-ok/15">
+                        <span className="block h-full w-full rounded-full bg-ok" />
                       </span>
                     </span>
                     <span className="text-right">
-                      <span className="block font-cond text-2xl font-semibold leading-none tabular text-steel">{fmtNum(a.count)}</span>
-                      <span className="block text-[11px] leading-tight text-steel-500">{a.unit}</span>
+                      <span className="block font-cond text-2xl font-semibold leading-none tabular text-steel">{w.value}</span>
+                      <span className="block text-[11px] leading-tight text-steel-500">{w.unit}</span>
                     </span>
                   </Link>
                 </li>
               ))}
             </ul>
           )}
-          {/* Rincian antrean: per-state shipment, staging aging, dan FEFO per rak. */}
-          {(shipmentsWaiting > 0 || stagedQty > 0 || fefoZoneTotal > 0) && (
-            <div className="border-t border-steel-100 px-4 py-3">
-              <h3 className="text-[11px] font-semibold uppercase tracking-[0.12em] text-steel-500">Rincian antrean</h3>
-              <div className="mt-2 space-y-4">
-                {shipmentsWaiting > 0 && (
-                  <>
-                    <p className="text-xs text-steel-700">Shipment menunggu audit / muat menurut status</p>
-                    <StackedBar
-                      segments={[
-                        { label: "Siap audit", value: shipReadyAudit ?? 0, fill: "#2A6F97" },
-                        { label: "Ada selisih", value: shipMismatch ?? 0, fill: "#C0392B" },
-                        { label: "Siap muat", value: shipReadyLoad ?? 0, fill: "#468FAF" },
-                      ]}
-                      ariaLabel={`Shipment menunggu audit atau muat: ${fmtNum(shipReadyAudit ?? 0)} siap audit, ${fmtNum(shipMismatch ?? 0)} ada selisih, ${fmtNum(shipReadyLoad ?? 0)} siap muat`}
-                    />
-                  </>
-                )}
-                {stagedQty > 0 && (
-                  <>
-                    <p className="text-xs text-steel-700">Umur barang di staging (berdasarkan tanggal diterima)</p>
-                    {stagedAgingKnown ? (
-                      <StackedBar
-                        segments={[
-                          { label: "<1 hari", value: stagedAging["<1"], fill: "#2E7D4F" },
-                          { label: "1-2 hari", value: stagedAging["1-2"], fill: "#D9941A" },
-                          { label: "3+ hari", value: stagedAging["3+"], fill: "#C0392B" },
-                        ]}
-                        ariaLabel={`Barang di staging: ${fmtNum(stagedAging["<1"])} kurang dari 1 hari, ${fmtNum(stagedAging["1-2"])} 1-2 hari, ${fmtNum(stagedAging["3+"])} lebih dari 3 hari`}
-                      />
-                    ) : (
-                      <p className="text-xs text-steel-500">Belum ada data tanggal diterima pada baris staging.</p>
-                    )}
-                  </>
-                )}
-                {fefoZoneTotal > 0 && (
-                  <>
-                    <p className="text-xs text-steel-700">Pelanggaran FEFO menurut rak (aisle)</p>
-                    <div className="space-y-1">
-                      {fefoZoneRows.map(([zone, count]) => (
-                        <div key={zone} className="flex items-center gap-2">
-                          <span className="w-12 text-[11px] text-steel-600">{zone}</span>
-                          <div className="flex-1 h-6 bg-steel-100 rounded overflow-hidden">
-                            <div className="h-full" style={{ width: `${(count / fefoZoneTotal) * 100}%`, background: "#2A6F97" }} />
-                          </div>
-                          <span className="w-16 text-right text-[11px] tabular text-steel-800">
-                            {fmtNum(count)} ({((count / fefoZoneTotal) * 100).toFixed(0)}%)
-                          </span>
-                        </div>
-                      ))}
-                    </div>
-                  </>
-                )}
-              </div>
-            </div>
-          )}
           <p className="border-t border-steel-100 px-4 py-2 text-xs text-steel-500">
-            Panjang batang membandingkan jumlah di dalam panel ini, bukan target. Klik satu baris untuk membuka daftar kerjanya.
+            Panel ini hanya menghitung yang sudah selesai dan yang sudah di atas target. Antrean, selisih dan stok yang perlu
+            dipisahkan tetap dilaporkan di Mutu &amp; kendali serta Stok expired dan mendekati expired di bawah.
           </p>
         </section>
 
@@ -1069,7 +980,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
               </div>
             </div>
             <span className="inline-flex items-center gap-2 rounded-full bg-paper px-2.5 py-1 text-xs font-semibold text-steel-700 ring-1 ring-inset ring-steel-100">
-              <span aria-hidden className={cn("h-1.5 w-1.5 rounded-full", TONE_DOT[riskyCount ? (expiredRowsCount ? "bad" : "warn") : "ok"])} />
+              <span aria-hidden className={cn("h-1.5 w-1.5 rounded-full", riskyCount ? (expiredRowsCount ? "bg-bad" : "bg-warn") : "bg-ok")} />
               {riskyCount ? `${fmtNum(riskyCount)} posisi · ${fmtNum(riskyQty)} karton` : "Tidak ada"}
             </span>
           </div>
