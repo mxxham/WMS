@@ -386,6 +386,22 @@ Second app behind the same login; spec `docs/CKB_3PL.md` — read it before touc
   the history outlives a re-planned wave. Who/why come from the `execution_events` sentence of the same transaction
   (joined on `now()` in `pick_location_change_list`), so keep logging that sentence in any new path. Changes before 0130
   were read back from those sentences (source `LOG`); Isi dari picklist ones before 0130 are not recoverable. SQL test 91.
+- **On hold at the rack (0164, `Audit picking` per bin, `rack-data.ts` / `rack-audit.tsx`)**: a bin still to count
+  (`line_state = 'TODO'`) can be put **On hold** instead of Sesuai / Salah; the inventory team comes back to it at another
+  hour. `pick_audit_holds` is append-only, keyed on date + bin + SKU with one active hold (partial unique index);
+  `hold_rack_bin` / `release_rack_bin_hold` are the only writers, `pick_audit_hold` lists the active ones, and
+  `record_rack_audit` releases the hold in the same transaction as the count. A held bin stays open (`todo`, not `done`)
+  and is skipped by the "Hitung satu per satu" walk; it does **not** touch stock, planning or loading. The checker cannot
+  hold a bin they picked. SQL test 123, `tests/rack-moves.test.ts`.
+- **A koreksi picklist goes with the row it was booked for (0167, `unpost_task`, `picklist_corrections.withdrawn`)**: `Isi dari
+  picklist` books the difference as FOUND when the paper takes more than the system has (0057). Undoing that row — `Batalkan
+  posting pick`, or entering the same row again with another bin — puts the cartons back and now also withdraws what was only booked
+  to make the row possible: a `DATA_ENTRY` adjustment of the same bin + batch + expiry, `ref_id` the FOUND movement, never an edit.
+  It is capped by `sheet_have`, so a bin that no longer holds them (they left through another pick) keeps its count task to settle,
+  and the correction the undo books for itself ("batalkan Bin To Bin") is never withdrawn. `picklist_corrections.added` is the net,
+  `withdrawn` the part taken back, and the Wave page writes `dicabut`; the count task stays OPEN (with no variance left to find).
+  8 Dec 2026: after NO 109827131 was re-entered, two cancelled rows left 96 cartons in CC10D01/CC10D02 and SKU 550044709 read
+  "WMS lebih 392" instead of 179. SQL test 124.
 - **Volume keluar counts a pick on its wave's day** (`volume_out_daily`, 0131): a posted task's litres go to
   `waves.planned_date`, not the posting day (yesterday's wave posted today stayed on today until 8 Nov). Only a picking
   movement without a task falls back to its posting day. Buku stok still books stock on the posting day. SQL test 92.
@@ -448,22 +464,25 @@ Second app behind the same login; spec `docs/CKB_3PL.md` — read it before touc
   `staging_to_rack` (Inventory, Admin Inbound, Leader, Admin) is one transfer and checks reserved stock itself, for
   every job: `guard_reserved_stock` lets supervisor-level jobs (Inventory) through. Page age = `received_date`, the
   dashboard tally's rule. SQL test 98, `tests/staging.test.ts`.
-- **Block C (0147, `Rak & Lokasi` tab `Block C`, spec `docs/superpowers/specs/2026-11-20-block-c-floor-storage-design.md`)**:
+- **Block C (0147, generic since 0165, `Rak & Lokasi` tab `Block C`, spec `docs/superpowers/specs/2026-11-20-block-c-floor-storage-design.md`)**:
   a second building with 40 floor slots `FA-01..20` / `FB-01..20` (`bins.site = 'BLOCKC'`, set by `bins_normalize` from the
-  code). Each slot has ONE dedicated SKU (`bins.assigned_sku`, via `assign_block_c_slots`; the slot list is the only list of
-  Block C SKUs) and a stored stack height `bins.capacity` pallets (`PALLETS_PER_SLOT`: drum / carton 3, else 2).
-  `movements_a_site_guard` is the one rule: stock enters a Block C slot only if it is that slot's SKU and the stack fits,
-  and a Block C SKU never enters any Oso 5 bin (so Block C -> Oso 5 is refused with no separate rule; leaving is never
-  refused). **Picking (phase 2):** FEFO stays global, `selectNextBin` is untouched. A slot is a STACK (up to 3 pallets,
-  one batch and expiry): `toLedgers` (binselect.ts) splits it into one sealed ledger per full pallet plus one open
-  ledger for the loose part, and `palletKind` (allocator.ts) applies the same rule in the replay (full pallets =
-  floor(qty / upp), loose = qty % upp). No pickface, no replenishment, no Bin To Bin, no double-pick report for
-  `FA`/`FB`; two whole pallets of one stack stay two forklift rows (`mergeSameBinRows`). Each shipment gets a separate
-  Block C picklist `PL-<shipment>-BC` (`site: 'BLOCKC'`, forklift and handpick together, after its Oso 5 list in the
-  one fixed order, route FA down / FB up: `blockCSequenceKey`), also on the Wave-page reprint
-  (`picklistsFromTasks`). SQL test 110, `tests/block-c-allocator.test.ts`. `import_snapshot` turns the guard off and
-  returns `site_warnings` instead of refusing (the goods are on the floor). STAGING / QUARANTINE count as Oso 5. SQL test
-  109-111, `tests/block-c.test.ts`.
+  code). **Since 0165 the slots are generic: every Block C bin receives every SKU** — the slot holds a stack of up to
+  `bins.capacity` pallets (positions x stack height, set via `set_bin_attrs` / the bin-change flow; `PALLETS_PER_SLOT` in
+  `config/warehouse.ts` is the one table, `Drum` 3, carton / IBC / fluid bag / the rest 2). The 0147 dedicated-SKU model
+  is gone (`bins.assigned_sku` dropped, `is_block_c_sku` / `assign_block_c_slots` dropped). `movements_a_site_guard` is
+  the one rule: stock enters a Block C slot when the stack fits, any SKU; and since 0166 a Block C slot never sends
+  stock back out — a Bin To Bin from a Block C slot into any bin outside Block C (an Oso 5 rack, staging, ...) is
+  refused, Block C -> Block C being the only move between slots. **Picking (phase 2):** FEFO stays global,
+  `selectNextBin` is untouched. A slot is a STACK (up to 3 pallets, one batch and expiry): `toLedgers` (binselect.ts)
+  splits it into one sealed ledger per full pallet plus one open ledger for the loose part, and `palletKind`
+  (allocator.ts) applies the same rule in the replay (full pallets = floor(qty / upp), loose = qty % upp). No pickface,
+  no replenishment, no Bin To Bin, no double-pick report for `FA`/`FB`; two whole pallets of one stack stay two forklift
+  rows (`mergeSameBinRows`). Each shipment gets a separate Block C picklist `PL-<shipment>-BC` (`site: 'BLOCKC'`,
+  forklift and handpick together, after its Oso 5 list in the one fixed order, route FA down / FB up:
+  `blockCSequenceKey`), also on the Wave-page reprint (`picklistsFromTasks`). SQL test 110, `tests/block-c-allocator.test.ts`.
+  `import_snapshot` turns the guard off and books the file as the stock of record (since 0165 no Block C row can break a
+  rule, so the returned `site_warnings` array stays empty) — the goods are on the floor. STAGING / QUARANTINE count as Oso 5.
+  SQL test 109-111, `tests/block-c.test.ts`.
   **3D (0148):** `layout.block_c` (origin, slot_pitch_m, lane_gap_m, pallet_height_m, lanes) places the slots in their own
   area (`recompute_bin_positions`; the generic floor row excludes `site = 'BLOCKC'`, so STAGING / QUARANTINE do not move).
   `saveLayoutAction` must keep `block_c` when it rewrites the layout. The scene draws slots with their own instanced mesh
