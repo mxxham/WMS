@@ -10,6 +10,9 @@ import { bayOf, type CheckRow } from "./stockcheck";
  */
 export type StockCheckSheet = { aisle: string; rows: CheckRow[] };
 
+/** meta.logo: the brand mark as base64 PNG without the `data:` prefix, fetched by downloadStockCheck. */
+export type StockCheckMeta = { date: string; logo?: string };
+
 const FONT = { name: "Calibri", size: 11 };
 const C = { navy: "FF1F3864", band: "FFF3F6FA", line: "FF9AA5B1", write: "FFFFF8DC", head: "FFDDE4EE", grey: "FF7F7F7F" };
 const fill = (argb: string): ExcelJS.Fill => ({ type: "pattern", pattern: "solid", fgColor: { argb } });
@@ -33,15 +36,18 @@ const COLUMNS: { header: string; width: number; write?: boolean }[] = [
   { header: "Satuan", width: 8 },
   { header: "Qty sistem", width: 11 },
   { header: "Qty fisik", width: 12, write: true },
+  { header: "SKU fisik", width: 13, write: true },
   { header: "Batch fisik", width: 14, write: true },
   { header: "Expired fisik", width: 14, write: true },
   { header: "Catatan", width: 24, write: true },
 ];
 
-export async function buildStockCheckWorkbook(sheets: StockCheckSheet[], meta: { date: string }): Promise<ArrayBuffer> {
+export async function buildStockCheckWorkbook(sheets: StockCheckSheet[], meta: StockCheckMeta): Promise<ArrayBuffer> {
   const wb = new ExcelJS.Workbook();
   wb.creator = BRAND.appName;
   wb.created = new Date();
+  // The brand mark, once for the whole book: every aisle sheet shows it at the top left.
+  const logo = meta.logo ? wb.addImage({ base64: meta.logo, extension: "png" }) : null;
 
   for (const s of sheets) {
     const ws = wb.addWorksheet(`Rak ${s.aisle}`, {
@@ -57,15 +63,22 @@ export async function buildStockCheckWorkbook(sheets: StockCheckSheet[], meta: {
 
     const stockRows = s.rows.filter((r) => r.line);
     const cartons = stockRows.reduce((n, r) => n + Number(r.line!.quantity), 0);
-    ws.mergeCells(1, 1, 1, COLUMNS.length);
-    const title = ws.getCell(1, 1);
+    // Letterhead: the brand mark in column A, the title beside it. Without a logo the title starts at the left.
+    ws.getRow(1).height = 44;
+    if (logo !== null) {
+      ws.addImage(logo, { tl: { col: 0.06, row: 0.06 }, ext: { width: 34, height: 34 }, editAs: "oneCell" });
+    }
+    const titleCol = logo !== null ? 2 : 1;
+    ws.mergeCells(1, titleCol, 1, COLUMNS.length);
+    const title = ws.getCell(1, titleCol);
     title.value = `CEK STOK RAK ${s.aisle} · ${BRAND.owner} · ${BRAND.site}`;
     title.font = { ...FONT, size: 15, bold: true, color: { argb: C.navy } };
+    title.alignment = { vertical: "middle" };
     ws.mergeCells(2, 1, 2, COLUMNS.length);
     ws.getCell(2, 1).value = `Tanggal sistem: ${meta.date} · ${stockRows.length} baris stok di ${new Set(s.rows.map((r) => r.bin)).size} bin · ${cartons.toLocaleString("id-ID")} karton menurut sistem`;
     ws.getCell(2, 1).font = { ...FONT, color: { argb: C.grey } };
     ws.mergeCells(3, 1, 3, COLUMNS.length);
-    ws.getCell(3, 1).value = "Tulis hasil hitung di kolom kuning. Bin kosong yang ternyata berisi: tulis SKU di Catatan. Lalu ketik ke sistem di halaman Stock Opname Rak.";
+    ws.getCell(3, 1).value = "Tulis hasil hitung di kolom kuning; kalau SKU di rak lain dari yang tertulis, tulis SKU fisiknya. Bin kosong yang ternyata berisi: tulis SKU di kolom SKU fisik. Lalu ketik ke sistem di halaman Stock Opname Rak.";
     ws.getCell(3, 1).font = { ...FONT, italic: true };
 
     const head = ws.getRow(4);
@@ -86,7 +99,7 @@ export async function buildStockCheckWorkbook(sheets: StockCheckSheet[], meta: {
       const l = r.line;
       const row = ws.addRow([
         r.bin, l?.sku ?? "", l ? l.description : "(kosong)", l?.batch_lot ?? "", asDate(l?.expiry_date ?? null), l?.uom ?? "",
-        l ? Number(l.quantity) : null, null, null, null, null,
+        l ? Number(l.quantity) : null, null, null, null, null, null,
       ]);
       row.height = 24;
       row.eachCell({ includeEmpty: true }, (cell, col) => {
@@ -98,16 +111,31 @@ export async function buildStockCheckWorkbook(sheets: StockCheckSheet[], meta: {
       });
       row.getCell(5).numFmt = "dd/mm/yyyy";
       row.getCell(7).numFmt = "#,##0";
-      row.getCell(10).numFmt = "dd/mm/yyyy";
+      row.getCell(11).numFmt = "dd/mm/yyyy";
       prevBin = r.bin; prevBay = bay;
     }
   }
   return wb.xlsx.writeBuffer() as Promise<ArrayBuffer>;
 }
 
+/** The brand mark as base64 PNG (no `data:` prefix), or null when it cannot be read: the sheet then keeps its text title. */
+async function logoBase64(): Promise<string | null> {
+  try {
+    const res = await fetch(BRAND.logo);
+    if (!res.ok) return null;
+    const bytes = new Uint8Array(await res.arrayBuffer());
+    let bin = "";
+    for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+    return btoa(bin);
+  } catch {
+    return null;
+  }
+}
+
 /** Saves the workbook as a file in the browser. */
 export async function downloadStockCheck(sheets: StockCheckSheet[], meta: { date: string }, filename: string): Promise<void> {
-  const buf = await buildStockCheckWorkbook(sheets, meta);
+  const logo = await logoBase64();
+  const buf = await buildStockCheckWorkbook(sheets, logo ? { ...meta, logo } : meta);
   const url = URL.createObjectURL(new Blob([buf], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }));
   const a = document.createElement("a");
   a.href = url; a.download = filename; a.click();

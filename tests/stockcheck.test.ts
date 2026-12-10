@@ -24,6 +24,8 @@ function test(name: string, fn: () => void | Promise<void>) {
 const line = (o: Partial<StockLine> & { bin_code: string }): StockLine => ({
   sku: '550044709', description: 'Helix 1L', uom: 'CAR', batch_lot: 'B1', expiry_date: '2030-08-20', quantity: 48, held: 0, reserved: 0, waves: [], ...o });
 const SKUS = new Map([['550044709', 'Helix 1L'], ['550062463', 'Advance 0.8L']]);
+/** 1×1 PNG: enough to prove the letterhead image is written into the sheet. */
+const PNG_1X1 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
 
 console.log('\nOrder of the sheet');
 
@@ -190,17 +192,34 @@ console.log('\nThe Excel list');
 
 test('one sheet per aisle: title, header repeated on every page, bin order, blanks to write in', async () => {
   const sheetRows = buildCheckRows(['CB02A01', 'CB01A01'], [line({ bin_code: 'CB01A01' })]);
-  const buf = await buildStockCheckWorkbook([{ aisle: 'CB', rows: sheetRows }], { date: '2026-11-17' });
+  const buf = await buildStockCheckWorkbook([{ aisle: 'CB', rows: sheetRows }], { date: '2026-11-17', logo: PNG_1X1 });
   const wb = new ExcelJS.Workbook();
   await wb.xlsx.load(buf);
   const ws = wb.getWorksheet('Rak CB')!;
-  assert.match(String(ws.getCell(1, 1).value), /CEK STOK RAK CB/);
-  assert.deepEqual((ws.getRow(4).values as unknown[]).slice(1), ['Bin', 'SKU', 'Deskripsi', 'Batch', 'Expired', 'Satuan', 'Qty sistem', 'Qty fisik', 'Batch fisik', 'Expired fisik', 'Catatan']);
+  // Letterhead: the brand mark sits in column A, the title beside it.
+  assert.equal(ws.getCell(1, 1).value, null);
+  assert.match(String(ws.getCell(1, 2).value), /CEK STOK RAK CB/);
+  assert.equal(ws.getImages().length, 1);
+  assert.deepEqual((ws.getRow(4).values as unknown[]).slice(1), ['Bin', 'SKU', 'Deskripsi', 'Batch', 'Expired', 'Satuan', 'Qty sistem', 'Qty fisik', 'SKU fisik', 'Batch fisik', 'Expired fisik', 'Catatan']);
   assert.deepEqual([ws.getCell(5, 1).value, ws.getCell(5, 2).value, ws.getCell(5, 7).value, ws.getCell(5, 8).value], ['CB01A01', '550044709', 48, null]);
+  // SKU fisik sits right after Qty fisik, blank and yellow like the other columns to write in.
+  const fillOf = (c: ExcelJS.Cell) => (c.fill as { fgColor?: { argb?: string } }).fgColor?.argb;
+  assert.equal(ws.getCell(5, 9).value, null);
+  assert.equal(fillOf(ws.getCell(5, 9)), 'FFFFF8DC');
+  assert.equal(fillOf(ws.getRow(4).getCell(9)), 'FF9C6500');
   assert.deepEqual([ws.getCell(6, 1).value, ws.getCell(6, 3).value], ['CB02A01', '(kosong)']);
   assert.equal(ws.pageSetup.orientation, 'landscape');
   assert.equal(ws.pageSetup.printTitlesRow, '4:4');
   assert.ok(ws.getCell(5, 5).value instanceof Date, 'the expiry is a real Excel date');
+});
+
+test('without the logo the title keeps the left edge, so a failed fetch never costs the sheet', async () => {
+  const buf = await buildStockCheckWorkbook([{ aisle: 'CB', rows: buildCheckRows(['CB01A01'], []) }], { date: '2026-11-17' });
+  const wb = new ExcelJS.Workbook();
+  await wb.xlsx.load(buf);
+  const ws = wb.getWorksheet('Rak CB')!;
+  assert.match(String(ws.getCell(1, 1).value), /CEK STOK RAK CB/);
+  assert.equal(ws.getImages().length, 0);
 });
 
 Promise.all(running).then(() => {
