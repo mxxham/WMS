@@ -36,7 +36,7 @@ export default async function RackAuditPage({ params, searchParams }: {
   return (
     <main>
       <AuditHeader title={`Audit rak ${zone}`} date={date} active="picking" putaway={false}
-        live={["pick_tasks", "pick_audits", "shipment_loads", "waves", "movements"]} />
+        live={["pick_tasks", "pick_audits", "shipment_loads", "waves", "movements", "pick_audit_holds"]} />
       <div className="space-y-4 p-4 lg:p-8">
         {(summary || moveRows.length > 0) && <DownloadPickAudit date={date} zone={zone} />}
         {summary

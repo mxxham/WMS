@@ -3,13 +3,30 @@ import type { createClient } from "@/lib/supabase/server";
 import type { LineState } from "@/lib/pick-audit";
 
 /** Audit state of one bin + SKU, and of a rack (aisle) as a whole. */
-export type BinState = "TODO" | "MISMATCH" | "RESOLVED" | "OK";
+export type BinState = "TODO" | "HOLD" | "MISMATCH" | "RESOLVED" | "OK";
 export type RackState = "TODO" | "MISMATCH" | "DONE";
 
-export const BIN_STATE_LABEL: Record<BinState, string> = { TODO: "Belum dihitung", MISMATCH: "Selisih", RESOLVED: "Diterima supervisor", OK: "OK" };
-export const BIN_STATE_TONE: Record<BinState, string> = {
-  TODO: "bg-steel-100 text-steel-700", MISMATCH: "bg-bad/10 text-bad", RESOLVED: "bg-warn/10 text-warn", OK: "bg-ok/10 text-ok",
+export const BIN_STATE_LABEL: Record<BinState, string> = {
+  TODO: "Belum dihitung", HOLD: "On hold", MISMATCH: "Selisih", RESOLVED: "Diterima supervisor", OK: "OK",
 };
+export const BIN_STATE_TONE: Record<BinState, string> = {
+  TODO: "bg-steel-100 text-steel-700", HOLD: "bg-warn/10 text-warn", MISMATCH: "bg-bad/10 text-bad",
+  RESOLVED: "bg-warn/10 text-warn", OK: "bg-ok/10 text-ok",
+};
+
+/** An active On hold from pick_audit_hold (0164): who held the bin, when and why. */
+export type RackHold = { id: string; note: string; by: string; at: string };
+
+/**
+ * The bin's status. A count wins over a (stale) hold, and a hold only means something while a
+ * line is still TODO: once the bin is counted the hold is settled and the audit result stands.
+ */
+export function binState(states: LineState[], hold: boolean): BinState {
+  if (states.includes("MISMATCH")) return "MISMATCH";
+  if (states.includes("TODO")) return hold ? "HOLD" : "TODO";
+  if (states.includes("RESOLVED")) return "RESOLVED";
+  return "OK";
+}
 export const RACK_STATE_LABEL: Record<RackState, string> = { TODO: "Belum selesai", MISMATCH: "Ada selisih", DONE: "Selesai" };
 export const RACK_STATE_TONE: Record<RackState, string> = { TODO: "bg-steel-100 text-steel-700", MISMATCH: "bg-bad/10 text-bad", DONE: "bg-ok/10 text-ok" };
 
@@ -26,9 +43,13 @@ export type RackBin = {
   /** already counted and still open to a supervisor's correction (Ubah, 0032) */
   correctable: boolean;
   last: { checker: string; system: number | null; counted: number | null; at: string } | null;
+  /** 0164: the inventory team must come back to this bin; null when it is not held */
+  hold: RackHold | null;
 };
 export type RackSummary = {
   zone: string; bins: number; lines: number; todo: number; mismatch: number; done: number; state: RackState;
+  /** 0164: bins still open as On hold (they also count in `todo`) */
+  hold?: number;
   /** Bin To Bin lines into this rack (picking only): audited at the destination bin */
   moves?: { total: number; todo: number; mismatch: number; done: number };
 };
@@ -68,7 +89,8 @@ export async function rackBins(supabase: Awaited<ReturnType<typeof createClient>
     const k = `${l.from_bin}|${l.sku}`;
     const g = byBin.get(k) ?? {
       bin: { bin_code: l.from_bin, zone: l.zone, sku: l.sku, description: l.description, uom: l.uom, lines: 0,
-             shipments: [], pickers: [], state: "OK" as BinState, do_nos: [], bin_qty: null, countable: false, correctable: false, last: null },
+             shipments: [], pickers: [], state: "OK" as BinState, do_nos: [], bin_qty: null, countable: false, correctable: false,
+             last: null, hold: null },
       states: [], open: false, fixable: false,
     };
     g.bin.lines += 1;
@@ -95,11 +117,22 @@ export async function rackBins(supabase: Awaited<ReturnType<typeof createClient>
     const g = byBin.get(binOf.get(c.task_id) ?? "");
     if (g) g.bin.last = { checker: c.checker_name, system: c.rack_system, counted: c.rack_counted, at: c.created_at };
   }
+  // 0164: an active On hold keeps the bin open. A hold left over on a bin that has since been
+  // counted is not shown: the count is the result then.
+  let hq = supabase.from("pick_audit_hold").select("id, bin_code, sku, note, held_by_name, created_at").eq("planned_date", date);
+  if (zone) hq = hq.eq("zone", zone);
+  const { data: holds } = await hq;
+  for (const h of (holds ?? []) as { id: string; bin_code: string; sku: string; note: string; held_by_name: string; created_at: string }[]) {
+    const g = byBin.get(`${h.bin_code}|${h.sku}`);
+    if (g && binState(g.states, true) === "HOLD") {
+      g.bin.hold = { id: h.id, note: h.note, by: h.held_by_name, at: h.created_at };
+    }
+  }
   return [...byBin.values()].map(({ bin, states, open, fixable }): RackBin => ({
     ...bin,
     countable: open,
     correctable: fixable,
-    state: states.includes("MISMATCH") ? "MISMATCH" : states.includes("TODO") ? "TODO" : states.includes("RESOLVED") ? "RESOLVED" : "OK",
+    state: binState(states, !!bin.hold),
   })).sort((a, b) => walkKey(a.bin_code).localeCompare(walkKey(b.bin_code)) || a.sku.localeCompare(b.sku));
 }
 
@@ -109,7 +142,11 @@ export function rackSummary(bins: RackBin[]): RackSummary[] {
   for (const b of bins) {
     const s = by.get(b.zone) ?? { zone: b.zone, bins: 0, lines: 0, todo: 0, mismatch: 0, done: 0, state: "DONE" as RackState };
     s.bins += 1; s.lines += b.lines;
-    if (b.state === "TODO") s.todo += 1; else if (b.state === "MISMATCH") s.mismatch += 1; else s.done += 1;
+    // On hold is still open work: it counts under `todo`, with `hold` naming how much of it.
+    if (b.state === "MISMATCH") s.mismatch += 1;
+    else if (b.state === "OK" || b.state === "RESOLVED") s.done += 1;
+    else s.todo += 1;
+    if (b.state === "HOLD") s.hold = (s.hold ?? 0) + 1;
     by.set(b.zone, s);
   }
   return [...by.values()].map((s) => ({ ...s, state: s.mismatch ? "MISMATCH" : s.todo ? "TODO" : "DONE" } as RackSummary))

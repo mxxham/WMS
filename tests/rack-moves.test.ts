@@ -1,5 +1,5 @@
 import { strict as assert } from 'node:assert';
-import { withMoves, type RackSummary } from '../app/(app)/audit/picking/rack-data';
+import { binState, BIN_STATE_LABEL, rackSummary, withMoves, type RackBin, type RackSummary } from '../app/(app)/audit/picking/rack-data';
 import { auditWorkbookRows, type ExportAttempt, type ExportLine, type ExportMove } from '../lib/sheet-audit-export';
 
 let passed = 0, failed = 0;
@@ -97,6 +97,42 @@ test('before 0114 (no from_state) only the destination row', () => {
 test('the WMS-file audit (no moves) keeps its columns', () => {
   const { bins } = auditWorkbookRows([pick], [], 'Sisa di file');
   assert.equal('Jenis' in bins[0], false);
+});
+
+console.log('On hold at the rack (0164)');
+
+const heldBin = (over: Partial<RackBin> = {}): RackBin => ({
+  bin_code: 'CF38C01', zone: 'CF', sku: '550044709', description: 'Helix', uom: 'CAR',
+  lines: 2, shipments: ['RA1'], pickers: ['Budi'], state: 'HOLD', do_nos: [], bin_qty: 32,
+  countable: true, correctable: false, last: null,
+  hold: { id: 'h1', note: 'palet perlu forklift', by: 'Sari', at: '2026-10-08T02:00:00Z' },
+  ...over,
+});
+
+test('a bin still to count with an active hold is On hold', () => {
+  assert.equal(BIN_STATE_LABEL.HOLD, 'On hold');
+  assert.equal(binState(['TODO'], true), 'HOLD');
+  assert.equal(binState(['TODO'], false), 'TODO');
+});
+
+test('a count wins over a hold: a stale hold does not reopen a counted bin', () => {
+  assert.equal(binState(['OK'], true), 'OK');
+  assert.equal(binState(['RESOLVED'], true), 'RESOLVED');
+  assert.equal(binState(['MISMATCH'], true), 'MISMATCH');
+});
+
+test('a held bin stays open work in the rack summary and is named', () => {
+  const [cf] = rackSummary([heldBin(), heldBin({ sku: '550024919', state: 'OK', hold: null })]);
+  assert.equal(cf.todo, 1, 'On hold is not done');
+  assert.equal(cf.done, 1);
+  assert.equal(cf.hold, 1);
+  assert.equal(cf.state, 'TODO', 'the rack is not finished while a bin is held');
+});
+
+test('a rack without holds has no hold count', () => {
+  const [cf] = rackSummary([heldBin({ state: 'OK', hold: null })]);
+  assert.equal(cf.hold, undefined);
+  assert.equal(cf.state, 'DONE');
 });
 
 console.log(`\n${passed} passed, ${failed} failed`);

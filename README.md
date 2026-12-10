@@ -342,10 +342,11 @@ Test: `supabase/tests/09_inventory_control.sql`, `tests/batch-code.test.ts`, `te
 - `0029` and `0030` run the same two audits against the WMS workbook instead of `pick_tasks`, for the days when the K_ONE picklist is the source of truth.
 - `0031` lets the checker record a *wrong item* found in the bin, which becomes its own follow-up.
 - `0032` lets a supervisor re-record a count that was saved by mistake.
+- `0164` **On hold** — a bin still to count can be marked On hold (reason, who, when), so the inventory team comes back to it later. Counting the bin or a manual release closes it; the hold never touches stock, planning or loading.
 
-Pages: **`Audit picking`** (per shipment, per rack, per WMS file, plus an accuracy view and a download per line or per bin) and **`Audit putaway`**.
+Pages: **`Audit picking`** (per shipment, per rack, per WMS file, plus an accuracy view, a download per line or per bin, and **On hold** per bin, 0164) and **`Audit putaway`**.
 
-Test: `supabase/tests/10`–`13`, `tests/pick-audit.test.ts`, `tests/sheet-audit-export.test.ts`, `tests/putaway-audit-export.test.ts`.
+Test: `supabase/tests/10`–`13`, `supabase/tests/123`, `tests/pick-audit.test.ts`, `tests/sheet-audit-export.test.ts`, `tests/putaway-audit-export.test.ts`, `tests/rack-moves.test.ts`.
 
 ### Phase 12 — Wave corrections, floor exceptions and daily reporting (`0033`–`0060`)
 

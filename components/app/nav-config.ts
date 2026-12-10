@@ -37,7 +37,7 @@ export const SECTIONS: { title: string | null; links: NavLink[] }[] = [
   { title: "Kontrol", links: [
     { href: "/stockopname", label: "Stock Opname Rak", blurb: "Cek isi rak per bin, koreksi di tempat, unduh Excel.", icon: ClipboardList, jobs: [IV, LD, AD] },
     { href: "/counts", label: "Cycle count", blurb: "Jadwal dan hasil cycle count per bin.", icon: ListTodo, jobs: [IV, LD, AD] },
-    { href: "/audit/picking", label: "Audit picking", blurb: "Cek hasil pick per baris dan per rak.", icon: PackageCheck, jobs: [AO, CK, LD, AD] },
+    { href: "/audit/picking", label: "Audit picking", blurb: "Cek hasil pick per baris dan per rak.", icon: PackageCheck, jobs: [AO, CK, IV, LD, AD] },
     { href: "/audit/putaway", label: "Audit putaway", blurb: "Cek putaway yang sudah diposting.", icon: ClipboardCheck, jobs: [AI, CK, LD, AD] },
     { href: "/data-quality", label: "Kualitas data", blurb: "Data stok yang perlu diperbaiki.", icon: ShieldCheck, jobs: [IV, LD, AD] },
     { href: "/trace", label: "Lacak batch", blurb: "Lacak satu batch dari masuk sampai keluar.", icon: Route, jobs: [IV, LD, AD] },

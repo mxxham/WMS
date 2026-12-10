@@ -59,7 +59,8 @@ export function sheetRackBins(rows: SheetLineRow[]): RackBin[] {
     const k = `${l.bin_code}|${l.sku}`;
     const g = by.get(k) ?? {
       bin: { bin_code: l.bin_code, zone: sheetZone(l.bin_code), sku: l.sku, description: l.description, uom: l.uom, lines: 0,
-             shipments: [], pickers: [], state: "OK" as BinState, do_nos: [], bin_qty: null, countable: false, correctable: false, last: null },
+             shipments: [], pickers: [], state: "OK" as BinState, do_nos: [], bin_qty: null, countable: false, correctable: false,
+             last: null, hold: null },
       states: [],
     };
     g.bin.lines += 1;

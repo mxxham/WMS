@@ -48,7 +48,10 @@ export function RackAudit({ zone, date, bins, summary, rpc = "record_rack_audit"
   // Salah opens the count; nothing is recorded until the count is saved. A dialog closed before
   // that leaves the row saying so, instead of looking as if Salah had stuck.
   const [unsaved, setUnsaved] = useState<Set<string>>(new Set());
-  const todo = bins.filter((b) => b.countable && !saved.has(key(b)));
+  // 0164: a bin the checker cannot count now is put On hold for the inventory team; the walk skips it.
+  const [holdFor, setHoldFor] = useState<RackBin | null>(null);
+  const [releaseFor, setReleaseFor] = useState<RackBin | null>(null);
+  const todo = bins.filter((b) => b.countable && b.state !== "HOLD" && !saved.has(key(b)));
   /** Position of a bin in the still-to-count list, "Bin i dari N" — null when it is not part of a walk (already counted, or a Ubah dialog). */
   const walkProgress = (b: RackBin) => {
     const i = todo.findIndex((x) => key(x) === key(b));
@@ -77,9 +80,9 @@ export function RackAudit({ zone, date, bins, summary, rpc = "record_rack_audit"
   function next(from: RackBin): { bin: RackBin; left: number } | null {
     const skip = new Set(saved).add(key(from));
     setSaved(skip);
-    const rest = bins.filter((b) => b.countable && !skip.has(key(b)));
+    const rest = bins.filter((b) => b.countable && b.state !== "HOLD" && !skip.has(key(b)));
     const i = bins.findIndex((b) => key(b) === key(from));
-    const bin = bins.slice(i + 1).find((b) => b.countable && !skip.has(key(b))) ?? rest[0];
+    const bin = bins.slice(i + 1).find((b) => b.countable && b.state !== "HOLD" && !skip.has(key(b))) ?? rest[0];
     return bin ? { bin, left: rest.length } : null;
   }
 
@@ -95,7 +98,8 @@ export function RackAudit({ zone, date, bins, summary, rpc = "record_rack_audit"
             </div>
             <p className="text-sm text-steel-500">{fmtDate(date)} · {fmtNum(summary.bins)} bin dipick · {fmtNum(summary.lines)} baris</p>
             <p className="text-sm">{fmtNum(summary.done)}/{fmtNum(summary.bins)} bin sudah dihitung
-              {summary.mismatch > 0 && <span className="text-bad"> · {fmtNum(summary.mismatch)} selisih</span>}</p>
+              {summary.mismatch > 0 && <span className="text-bad"> · {fmtNum(summary.mismatch)} selisih</span>}
+              {!!summary.hold && <span className="text-warn"> · {fmtNum(summary.hold)} on hold</span>}</p>
           </div>
           <div className="flex flex-wrap items-end gap-3">
             <PersonNameField value={checker} onChange={setChecker} label="Nama checker (bukan picker)" id="rack-checker" />
@@ -109,7 +113,8 @@ export function RackAudit({ zone, date, bins, summary, rpc = "record_rack_audit"
           </div>
         </CardContent>
       </Card>
-      <p className="text-sm text-steel-500">Cek <b>sisa</b> SKU di tiap bin (semua batch). Sama dengan sisa {rpc === "record_sheet_rack_audit" ? "di file" : "di sistem"}: tekan <b>✓ Sesuai</b> (kanan). Beda: <b>✗ Salah</b> (kiri) lalu isi hitungan.</p>
+      <p className="text-sm text-steel-500">Cek <b>sisa</b> SKU di tiap bin (semua batch). Sama dengan sisa {rpc === "record_sheet_rack_audit" ? "di file" : "di sistem"}: tekan <b>✓ Sesuai</b> (kanan). Beda: <b>✗ Salah</b> (kiri) lalu isi hitungan.
+        {rpc === "record_rack_audit" && <> Belum bisa dihitung sekarang: <b>On hold</b>, tim inventory kembali ke bin ini nanti.</>}</p>
 
       <Card>
         <CardContent>
@@ -122,7 +127,7 @@ export function RackAudit({ zone, date, bins, summary, rpc = "record_rack_audit"
                 <tr className="bg-steel-100"><td colSpan={9} className="px-3 py-1.5 font-cond text-base font-semibold">
                   {rackOf(b.bin_code)} · {bins.filter((x) => rackOf(x.bin_code) === rackOf(b.bin_code)).length} bin</td></tr>
               )}
-              <tr className={cn(b.state === "MISMATCH" && "bg-bad/5", active && "bg-ckb-tint/40")}>
+              <tr className={cn(b.state === "MISMATCH" && "bg-bad/5", b.state === "HOLD" && "bg-warn/5", active && "bg-ckb-tint/40")}>
                 <Td className="font-cond text-xl font-semibold">
                   <span className="flex items-center gap-1.5">{b.bin_code}
                     {active && <span className="rounded bg-ckb px-1.5 py-0.5 text-xs font-semibold text-white">dihitung sekarang</span>}
@@ -133,7 +138,13 @@ export function RackAudit({ zone, date, bins, summary, rpc = "record_rack_audit"
                 <Td className="text-xs">{b.pickers.join(", ") || "(tidak tercatat)"}</Td>
                 <Td className="tabular">{fmtNum(b.lines)}</Td>
                 <Td className="text-lg tabular font-bold">{b.bin_qty === null ? "–" : `${fmtNum(b.bin_qty)} ${b.uom ?? ""}`}</Td>
-                <Td><span className={cn("rounded px-2 py-0.5 text-xs font-semibold", BIN_STATE_TONE[b.state])}>{BIN_STATE_LABEL[b.state]}</span></Td>
+                <Td>
+                  <span className={cn("rounded px-2 py-0.5 text-xs font-semibold", BIN_STATE_TONE[b.state])}>{BIN_STATE_LABEL[b.state]}</span>
+                  {b.hold && (
+                    <div className="mt-1 max-w-56 text-xs text-steel-600">{b.hold.note}<br />
+                      <span className="text-steel-500">{b.hold.by} · {fmtDateTime(b.hold.at)}</span></div>
+                  )}
+                </Td>
                 <Td className="text-xs">{b.last
                   ? <>sisa {fmtNum(b.last.counted ?? 0)} · {rpc === "record_rack_audit" ? "sistem" : "file"} {fmtNum(b.last.system ?? 0)} {b.uom ?? ""}<br />
                       <span className="text-steel-500">{b.last.checker} · {fmtDateTime(b.last.at)}</span></>
@@ -145,9 +156,17 @@ export function RackAudit({ zone, date, bins, summary, rpc = "record_rack_audit"
                       <span className="text-xs font-semibold text-bad">✗ Salah tercatat</span>
                       <Button size="sm" variant="outline" onClick={() => { setCursor(key(b)); setOpen({ bin: b }); }}>Hitung ulang</Button>
                     </div>
+                  ) : b.state === "HOLD" ? (
+                    // On hold: the bin is still open, for whoever comes back to it.
+                    <div className="flex flex-wrap items-center justify-end gap-1">
+                      <Button size="sm" variant="outline" onClick={() => { setCursor(key(b)); setOpen({ bin: b }); }}>Hitung</Button>
+                      <Button size="sm" disabled={busy === key(b)} onClick={() => confirm(b)}>{busy === key(b) ? "…" : "✓ Sesuai"}</Button>
+                      <Button size="sm" variant="ghost" className="underline" onClick={() => setReleaseFor(b)}>Lepas hold</Button>
+                    </div>
                   ) : (
                     <div className="flex flex-wrap justify-end gap-1">
                       <Button size="sm" variant="outline" className="border-bad text-bad" onClick={() => { setCursor(key(b)); setOpen({ bin: b }); }}>✗ Salah</Button>
+                      {rpc === "record_rack_audit" && <Button size="sm" variant="outline" className="border-warn text-warn" onClick={() => setHoldFor(b)}>On hold</Button>}
                       <Button size="sm" disabled={busy === key(b)} onClick={() => confirm(b)}>{busy === key(b) ? "…" : "✓ Sesuai"}</Button>
                     </div>
                   ))}
@@ -178,7 +197,112 @@ export function RackAudit({ zone, date, bins, summary, rpc = "record_rack_audit"
           setOpen(null);
         }} />
       }
+      {holdFor && <HoldDialog bin={holdFor} date={date} onClose={() => setHoldFor(null)} />}
+      {releaseFor && <ReleaseDialog bin={releaseFor} onClose={() => setReleaseFor(null)} />}
     </div>
+  );
+}
+
+/** On hold (0164): the bin cannot be counted now, so the inventory team comes back to it later. */
+function HoldDialog({ bin, date, onClose }: { bin: RackBin; date: string; onClose: () => void }) {
+  const router = useRouter();
+  const [checker, setChecker] = usePersonName();
+  const [note, setNote] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const noteRef = useRef<HTMLInputElement>(null);
+
+  async function save(e: React.FormEvent) {
+    e.preventDefault();
+    if (checker.trim().length < 2) return setError("Isi nama checker di atas dulu.");
+    if (!note.trim()) { noteRef.current?.focus(); return setError("Isi alasan bin di-hold."); }
+    setBusy(true); setError(null);
+    const { error } = await createClient().rpc("hold_rack_bin", {
+      p_date: date, p_bin: bin.bin_code, p_sku: bin.sku, p_checker_name: checker, p_note: note,
+    });
+    setBusy(false);
+    if (error) return setError(error.message);
+    router.refresh();
+    onClose();
+  }
+
+  return (
+    <Dialog open onOpenChange={(o) => !o && onClose()}>
+      <DialogContent title="On hold" description={`${bin.bin_code} · ${bin.sku}`}>
+        <form onSubmit={save} className="space-y-4">
+          <CountBinHero binCode={bin.bin_code} compact>
+            <div className="font-semibold">{bin.sku}</div>
+            <p className="text-xs text-steel-700">{bin.description} · SH {bin.shipments.join(", ")}</p>
+            <DoLine dos={bin.do_nos} />
+          </CountBinHero>
+          <p className="rounded-md bg-warn/10 p-2 text-sm">
+            Bin ini <b>belum dihitung</b>. Status <b>On hold</b> sampai tim inventory menghitungnya lagi nanti;
+            bin lain di rak ini tetap bisa dihitung sekarang. Stock tidak berubah.
+          </p>
+          <PersonNameField value={checker} onChange={setChecker} label="Nama checker (bukan picker)" id="hold-checker" />
+          <div>
+            <Label htmlFor="hold-note">Alasan hold (wajib)</Label>
+            <Input id="hold-note" ref={noteRef} value={note} onChange={(e) => setNote(e.target.value)} autoFocus
+              placeholder="mis. palet belum dibuka, perlu forklift" />
+          </div>
+          {error && <p role="alert" className="rounded-md bg-bad/10 p-2 text-sm text-bad">{error}</p>}
+          <div className="flex gap-2">
+            <Button type="button" size="lg" variant="outline" className="flex-1" onClick={onClose}>Batal</Button>
+            <Button type="submit" size="lg" className="flex-1" disabled={busy}>{busy ? "Menyimpan…" : "On hold"}</Button>
+          </div>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+/** Takes an On hold off without counting the bin; the reason is recorded. */
+function ReleaseDialog({ bin, onClose }: { bin: RackBin; onClose: () => void }) {
+  const router = useRouter();
+  const [checker, setChecker] = usePersonName();
+  const [note, setNote] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const noteRef = useRef<HTMLInputElement>(null);
+
+  async function save(e: React.FormEvent) {
+    e.preventDefault();
+    if (!bin.hold) return onClose();
+    if (checker.trim().length < 2) return setError("Isi nama di atas dulu.");
+    if (!note.trim()) { noteRef.current?.focus(); return setError("Isi alasan lepas hold."); }
+    setBusy(true); setError(null);
+    const { error } = await createClient().rpc("release_rack_bin_hold", {
+      p_id: bin.hold.id, p_by_name: checker, p_note: note,
+    });
+    setBusy(false);
+    if (error) return setError(error.message);
+    router.refresh();
+    onClose();
+  }
+
+  return (
+    <Dialog open onOpenChange={(o) => !o && onClose()}>
+      <DialogContent title="Lepas hold" description={`${bin.bin_code} · ${bin.sku}`}>
+        <form onSubmit={save} className="space-y-4">
+          <p className="rounded-md bg-warn/10 p-2 text-sm">
+            Lepas hold <b>{bin.bin_code}</b> untuk <b>{bin.sku}</b> tanpa menghitungnya? Bin kembali
+            <b> Belum dihitung</b> dan hold tetap tercatat sebagai riwayat.
+            {bin.hold && <> Di-hold {bin.hold.by} · {fmtDateTime(bin.hold.at)}: {bin.hold.note}</>}
+          </p>
+          <PersonNameField value={checker} onChange={setChecker} label="Nama" id="release-checker" />
+          <div>
+            <Label htmlFor="release-note">Alasan lepas hold (wajib)</Label>
+            <Input id="release-note" ref={noteRef} value={note} onChange={(e) => setNote(e.target.value)} autoFocus
+              placeholder="mis. sudah dicek ulang, bin kosong" />
+          </div>
+          {error && <p role="alert" className="rounded-md bg-bad/10 p-2 text-sm text-bad">{error}</p>}
+          <div className="flex gap-2">
+            <Button type="button" size="lg" variant="outline" className="flex-1" onClick={onClose}>Batal</Button>
+            <Button type="submit" size="lg" className="flex-1" disabled={busy}>{busy ? "Menyimpan…" : "Lepas hold"}</Button>
+          </div>
+        </form>
+      </DialogContent>
+    </Dialog>
   );
 }
 

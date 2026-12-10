@@ -109,7 +109,7 @@ export default async function PickingAuditPage({ searchParams }: { searchParams:
   return (
     <main>
       <AuditHeader title="Audit picking" date={date} active="picking"
-        live={tab === "file" ? ["sheet_pick_lines", "sheet_pick_audits"] : ["pick_tasks", "pick_audits", "shipment_loads", "waves", "movements"]}
+        live={tab === "file" ? ["sheet_pick_lines", "sheet_pick_audits"] : ["pick_tasks", "pick_audits", "shipment_loads", "waves", "movements", "pick_audit_holds"]}
         keep={tab === "lokasi" ? { tab: "lokasi" } : undefined} />
       <TabsNav base="/audit/picking" active={tab}
         tabs={[{ key: "rak", label: "Per rak" }, { key: "shipment", label: "Shipment" }, { key: "file", label: "Dari file WMS" },

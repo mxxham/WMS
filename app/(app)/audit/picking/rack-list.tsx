@@ -35,7 +35,8 @@ export function RackList({ rows, href, empty, head, unit }: {
                 <div className="text-xs tabular">{fmtNum(r.done)}/{fmtNum(own)} {unit.label}
                   {mv.total > 0 && <> · {fmtNum(mv.done)}/{fmtNum(mv.total)} bin to bin</>}
                   {mismatch > 0 && <span className="text-bad"> · {fmtNum(mismatch)} selisih</span>}
-                  {todo > 0 && <span className="text-steel-500"> · {fmtNum(todo)} belum</span>}
+                  {!!r.hold && <span className="text-warn"> · {fmtNum(r.hold)} on hold</span>}
+                  {todo - (r.hold ?? 0) > 0 && <span className="text-steel-500"> · {fmtNum(todo - (r.hold ?? 0))} belum</span>}
                 </div>
                 <div className="mt-1 h-1.5 overflow-hidden rounded bg-steel-100">
                   <div className={cn("h-full", mismatch ? "bg-bad" : "bg-ok")} style={{ width: `${total ? (done / total) * 100 : 0}%` }} />
