@@ -5,7 +5,7 @@ import { createClient } from "@/lib/supabase/client";
 import { Button } from "@/components/ui/button";
 import { Input, Label } from "@/components/ui/input";
 import { fetchAll } from "@/lib/fetch-all";
-import type { WmsDayRow } from "@/lib/wms-day-workbook";
+import type { WmsDayRow, WmsLastOut } from "@/lib/wms-day-workbook";
 
 
 const today = () => new Date().toLocaleDateString("sv-SE", { timeZone: "Asia/Jakarta" });
@@ -26,9 +26,14 @@ export function WmsDayDownload() {
     setBusy(true); setError(null);
     try {
       const db = createClient();
-      const rows = await fetchAll<WmsDayRow>((a, b) => db.rpc("wms_day_report", { p_date: date }).range(a, b) as unknown as PromiseLike<{ data: unknown[] | null; error: { message: string } | null }>);
+      // The day's stock rows and every bin's master state + last out-movement (0168), so the WMS sheet
+      // can list the empty bins too. Both page at 1,000 rows (AGENTS.md).
+      const [rows, lastOut] = await Promise.all([
+        fetchAll<WmsDayRow>((a, b) => db.rpc("wms_day_report", { p_date: date }).range(a, b) as unknown as PromiseLike<{ data: unknown[] | null; error: { message: string } | null }>),
+        fetchAll<WmsLastOut>((a, b) => db.rpc("wms_day_bin_last_out").range(a, b) as unknown as PromiseLike<{ data: unknown[] | null; error: { message: string } | null }>),
+      ]);
       const { buildWmsDayWorkbook } = await import("@/lib/wms-day-workbook");
-      const buf = await buildWmsDayWorkbook(rows, date).xlsx.writeBuffer();
+      const buf = await buildWmsDayWorkbook(rows, date, new Date(), lastOut).xlsx.writeBuffer();
       const url = URL.createObjectURL(new Blob([buf], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }));
       const a = document.createElement("a");
       a.href = url; a.download = `wms_harian_${date}.xlsx`; a.click();

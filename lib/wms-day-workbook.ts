@@ -8,6 +8,14 @@ export type WmsDayRow = {
   on_hand: number; pick: number; b_out: number; b_in: number; putaway: number; adjust: number; remain: number;
 };
 
+/** One row of wms_day_bin_last_out (0168): a bin's master state and its latest out-movement. */
+export type WmsLastOut = {
+  bin_code: string; is_rack: boolean; is_shell: boolean; state: string;
+  last_sku: string | null; last_description: string | null; last_uom: string | null; last_batch: string | null;
+  last_expiry: string | null; last_qty: number | string | null; last_out_at: string | null;
+  last_out_reason: string | null; same_ts: number | string;
+};
+
 const FONT = { name: "Calibri", size: 11 };
 const NUM = '#,##0;[Red]-#,##0;"–"'; // zero as a dash: the numbers that matter stand out
 const DATE = "dd/mm/yyyy";
@@ -23,6 +31,7 @@ const C = {
   navy: "FF1F3864", blue: "FF2F5597", grey: "FF7F7F7F", green: "FF548235", gold: "FFBF8F00",
   band: "FFF3F6FA", line: "FFD9D9D9", total: "FFDDE4EE",
   remain: "FFE2EFDA", sapInput: "FFFFF2CC", ok: "FFE2EFDA", warn: "FFFFF2CC", muted: "FFEDEDED",
+  blocked: "FFF8D7DA",
 };
 const fill = (argb: string): ExcelJS.Fill => ({ type: "pattern", pattern: "solid", fgColor: { argb } });
 const thin = { style: "thin" as const, color: { argb: C.line } };
@@ -35,6 +44,14 @@ function asDate(s: string | null): Date | null {
   return y && m && d ? new Date(Date.UTC(y, m - 1, d)) : null;
 }
 
+/** A timestamp as the Jakarta day it belongs to — the sheet is a Jakarta day. */
+function jakartaDate(ts: string | null): Date | null {
+  if (!ts) return null;
+  const d = new Date(ts);
+  if (Number.isNaN(d.getTime())) return asDate(ts);
+  return asDate(d.toLocaleDateString("sv-SE", { timeZone: "Asia/Jakarta" }));
+}
+
 /** What a row is, for filtering: stock left, emptied by today's work, or zeroed by the import/an adjustment. */
 export function rowStatus(r: WmsDayRow): string {
   const remain = Number(r.remain), onHand = Number(r.on_hand);
@@ -43,7 +60,9 @@ export function rowStatus(r: WmsDayRow): string {
   return "Habis hari ini";
 }
 
-const STATUS_FILL: Record<string, string> = { "Ada stok": C.ok, "Habis hari ini": C.warn, [ZEROED]: C.muted };
+const STATUS_FILL: Record<string, string> = {
+  "Ada stok": C.ok, "Habis hari ini": C.warn, [ZEROED]: C.muted, "Kosong": C.muted, "Diblokir": C.blocked,
+};
 
 type Col = {
   name: string; width: number; fmt?: string; sum?: boolean; key?: boolean;
@@ -52,6 +71,9 @@ type Col = {
   align?: "left" | "center" | "right";
 };
 type Group = { label: string; from: number; to: number; color: string };
+
+/** A bin with no stock today, printed so every bin is visible. */
+type EmptyBin = { bin_code: string; status: "Kosong" | "Diblokir"; last: WmsLastOut | null };
 
 function title(ws: ExcelJS.Worksheet, text: string, sub: string, width: number) {
   ws.mergeCells(1, 1, 1, width);
@@ -134,45 +156,102 @@ function table(ws: ExcelJS.Worksheet, name: string, cols: Col[], data: ExcelJS.C
 
 const fmtN = (v: number) => v.toLocaleString("id-ID");
 
-/** The per-bin sheet: WMS (rows with stock or movement today) and Nol impor (rows only the import/an adjustment zeroed). */
-function binSheet(wb: ExcelJS.Workbook, sheet: string, tableName: string, tab: string, heading: string, sub: string, rows: WmsDayRow[]) {
-  const ws = wb.addWorksheet(sheet, { properties: { tabColor: { argb: tab } } });
-  const cols: Col[] = [
-    { name: "Lokasi", width: 10, key: true }, { name: "Item", width: 11 }, { name: "Description", width: 36 }, { name: "UOM", width: 6, align: "center" },
-    { name: "Batch", width: 11 }, { name: "GR date", width: 11, fmt: DATE, align: "center" }, { name: "Expired Date", width: 11, fmt: DATE, align: "center" },
-    { name: "UPP", width: 6, fmt: NUM },
-    { name: "Qty (on hand)", width: 9, fmt: NUM, sum: true, key: true },
-    { name: "PICK", width: 8, fmt: NUM, sum: true, head: C.blue }, { name: "b out", width: 8, fmt: NUM, sum: true, head: C.blue },
-    { name: "b in", width: 8, fmt: NUM, sum: true, head: C.blue },
-    { name: "putaway", width: 9, fmt: NUM, sum: true, head: C.grey }, { name: "Adjust", width: 9, fmt: NUM, sum: true, head: C.grey },
-    { name: "Remain Qty", width: 10, fmt: NUM, sum: true, key: true, head: C.green, shade: C.remain },
-    { name: "Status", width: 20, align: "center" },
-  ];
-  title(ws, heading, sub, cols.length);
-  groups(ws, [
-    { label: "Stok di bin", from: 1, to: 9, color: C.navy },
-    { label: "Gerak hari ini", from: 10, to: 12, color: C.blue },
-    { label: "Info · sudah di Qty", from: 13, to: 14, color: C.grey },
-    { label: "Akhir", from: 15, to: 16, color: C.green },
-  ]);
+const BASE_COLS: Col[] = [
+  { name: "Lokasi", width: 10, key: true }, { name: "Item", width: 11 }, { name: "Description", width: 36 }, { name: "UOM", width: 6, align: "center" },
+  { name: "Batch", width: 11 }, { name: "GR date", width: 11, fmt: DATE, align: "center" }, { name: "Expired Date", width: 11, fmt: DATE, align: "center" },
+  { name: "UPP", width: 6, fmt: NUM },
+  { name: "Qty (on hand)", width: 9, fmt: NUM, sum: true, key: true },
+  { name: "PICK", width: 8, fmt: NUM, sum: true, head: C.blue }, { name: "b out", width: 8, fmt: NUM, sum: true, head: C.blue },
+  { name: "b in", width: 8, fmt: NUM, sum: true, head: C.blue },
+  { name: "putaway", width: 9, fmt: NUM, sum: true, head: C.grey }, { name: "Adjust", width: 9, fmt: NUM, sum: true, head: C.grey },
+  { name: "Remain Qty", width: 10, fmt: NUM, sum: true, key: true, head: C.green, shade: C.remain },
+  { name: "Status", width: 20, align: "center" },
+];
+
+/** The "Isi terakhir (bin kosong)" columns, right of Status — only on the WMS sheet. */
+const LAST_COLS: Col[] = [
+  { name: "Item terakhir", width: 13 }, { name: "Description terakhir", width: 30 },
+  { name: "Batch terakhir", width: 12 }, { name: "Exp terakhir", width: 11, fmt: DATE, align: "center" },
+  { name: "Qty terakhir", width: 9, fmt: NUM }, { name: "Keluar pada", width: 11, fmt: DATE, align: "center" },
+  { name: "Keluar karena", width: 12, align: "center" },
+];
+
+const BASE_GROUPS: Group[] = [
+  { label: "Stok di bin", from: 1, to: 9, color: C.navy },
+  { label: "Gerak hari ini", from: 10, to: 12, color: C.blue },
+  { label: "Info · sudah di Qty", from: 13, to: 14, color: C.grey },
+  { label: "Akhir", from: 15, to: 16, color: C.green },
+];
+
+/**
+ * The per-bin sheet: WMS (stock rows plus one row per empty bin) and Nol impor
+ * (the rows only the import/an adjustment zeroed, unchanged 16 columns).
+ */
+function binSheet(wb: ExcelJS.Workbook, opts: {
+  sheet: string; tableName: string; tab: string; heading: string; sub: string;
+  rows: WmsDayRow[]; empty?: EmptyBin[];
+}) {
+  const withLast = opts.empty !== undefined; // WMS passes it (even empty); Nol impor does not
+  const cols = withLast ? [...BASE_COLS, ...LAST_COLS] : BASE_COLS;
+  const ws = wb.addWorksheet(opts.sheet, { properties: { tabColor: { argb: opts.tab } } });
+  title(ws, opts.heading, opts.sub, cols.length);
+  groups(ws, withLast ? [...BASE_GROUPS, { label: "Isi terakhir (bin kosong)", from: 17, to: 23, color: C.grey }] : BASE_GROUPS);
+
   const n = (v: number) => Number(v);
-  table(ws, tableName, cols, rows.map((r) => [
-    r.bin_code, r.sku, r.description ?? "", r.uom ?? "", r.batch_lot, asDate(r.received_date), asDate(r.expiry_date), r.upp == null ? null : n(r.upp),
-    n(r.on_hand), n(r.pick), n(r.b_out), n(r.b_in), n(r.putaway), n(r.adjust), n(r.remain), rowStatus(r),
-  ]));
-  rows.forEach((r, i) => {
-    const cell = ws.getCell(TITLE_ROWS + 2 + i, 16);
-    cell.fill = fill(STATUS_FILL[rowStatus(r)] ?? C.muted);
+  type Line = { bin: string; sku: string; batch: string; status: string; cells: ExcelJS.CellValue[] };
+  const blankLast: ExcelJS.CellValue[] = withLast ? [null, null, null, null, null, null, null] : [];
+
+  const lines: Line[] = opts.rows.map((r) => {
+    const status = rowStatus(r);
+    return {
+      bin: r.bin_code, sku: r.sku, batch: r.batch_lot, status,
+      cells: [
+        r.bin_code, r.sku, r.description ?? "", r.uom ?? "", r.batch_lot, asDate(r.received_date), asDate(r.expiry_date), r.upp == null ? null : n(r.upp),
+        n(r.on_hand), n(r.pick), n(r.b_out), n(r.b_in), n(r.putaway), n(r.adjust), n(r.remain), status,
+        ...blankLast,
+      ],
+    };
+  });
+
+  for (const e of opts.empty ?? []) {
+    const l = e.last;
+    const reason = l?.last_out_reason ?? "";
+    const same = Number(l?.same_ts ?? 0);
+    lines.push({
+      bin: e.bin_code, sku: "", batch: "", status: e.status,
+      cells: [
+        e.bin_code, null, null, null, null, null, null, null, // B..H stay blank: nothing here is stock
+        0, 0, 0, 0, 0, 0, 0, e.status,                          // the day's movements are all zero
+        l?.last_sku ? l.last_sku + (same > 1 ? ` (+${same - 1} lain)` : "") : "belum pernah terisi",
+        l?.last_sku ? l.last_description ?? "" : null,
+        l?.last_sku ? l.last_batch ?? "" : null,
+        l?.last_sku ? asDate(l.last_expiry) : null,
+        l?.last_sku ? Number(l.last_qty ?? 0) : null,
+        l?.last_sku ? jakartaDate(l.last_out_at) : null,
+        l?.last_sku ? reason : null,
+      ],
+    });
+  }
+
+  lines.sort((a, b) => a.bin.localeCompare(b.bin) || a.sku.localeCompare(b.sku) || a.batch.localeCompare(b.batch));
+  table(ws, opts.tableName, cols, lines.map((l) => l.cells));
+  lines.forEach((l, i) => {
+    ws.getCell(TITLE_ROWS + 2 + i, 16).fill = fill(STATUS_FILL[l.status] ?? C.muted);
   });
   return ws;
 }
 
 /**
- * "Laporan WMS harian" as a formatted workbook: sheet WMS per bin, sheet SAP
- * per SKU with a Stok SAP column to type into and its Selisih, sheet Nol impor
- * with the lines the morning import zeroed (noise for SAP), sheet Catatan.
+ * "Laporan WMS harian" as a formatted workbook: sheet WMS per bin (and one row
+ * for every empty bin, with what was last in it), sheet SAP per SKU with a Stok
+ * SAP column to type into and its Selisih, sheet Nol impor with the lines the
+ * morning import zeroed (audit detail), sheet Catatan.
+ *
+ * `lastOut` is wms_day_bin_last_out (0168): all bins with their state and last
+ * out-movement. Which of them get a row is decided here, so the same function
+ * can stay a plain read.
  */
-export function buildWmsDayWorkbook(rows: WmsDayRow[], date: string, generatedAt = new Date()): ExcelJS.Workbook {
+export function buildWmsDayWorkbook(rows: WmsDayRow[], date: string, generatedAt = new Date(), lastOut: WmsLastOut[] = []): ExcelJS.Workbook {
   const wb = new ExcelJS.Workbook();
   wb.creator = BRAND.appName;
   wb.created = generatedAt;
@@ -184,11 +263,39 @@ export function buildWmsDayWorkbook(rows: WmsDayRow[], date: string, generatedAt
   const zeroed = rows.filter((r) => rowStatus(r) === ZEROED).sort(byBin);
   const sum = (k: keyof WmsDayRow) => live.reduce((s, r) => s + n(r[k] as number), 0);
 
-  // ---- WMS: one row per bin + SKU + batch + expiry ---------------------------
-  binSheet(wb, "WMS", "WMS", C.navy, `Laporan WMS harian · ${date}`,
-    `Qty ${fmtN(sum("on_hand"))} · PICK ${fmtN(sum("pick"))} · b out ${fmtN(sum("b_out"))} · b in ${fmtN(sum("b_in"))} · Remain ${fmtN(sum("remain"))}` +
-    `   |   ${fmtN(live.length)} baris` + (zeroed.length ? ` (${fmtN(zeroed.length)} baris nol impor di sheet Nol impor)` : "") +
-    ` · dibuat ${made}`, live);
+  // ---- Which bins are empty today --------------------------------------------
+  // A bin is printed when it has no live row and is either a zeroed row's bin or
+  // an active/blocked Shell rack bin. CKB racks, floor locations that never had
+  // stock, NOT_PRESENT and PLANNED bins are not added; floor bins that do appear
+  // in wms_day_report (FA-01, QUARANTINE…) keep their own live rows untouched.
+  const liveBins = new Set(live.map((r) => r.bin_code));
+  const zeroedBins = new Set(zeroed.map((r) => r.bin_code));
+  const emptyByBin = new Map<string, EmptyBin>();
+  for (const b of lastOut) {
+    if (liveBins.has(b.bin_code)) continue;
+    const state = String(b.state ?? "").toUpperCase();
+    const keep = zeroedBins.has(b.bin_code) || (b.is_rack && b.is_shell && (state === "ACTIVE" || state === "BLOCKED"));
+    if (!keep || emptyByBin.has(b.bin_code)) continue;
+    emptyByBin.set(b.bin_code, {
+      bin_code: b.bin_code,
+      status: state === "BLOCKED" ? "Diblokir" : "Kosong",
+      last: b.last_sku ? b : null,
+    });
+  }
+  const empty = [...emptyByBin.values()].sort((a, b) => a.bin_code.localeCompare(b.bin_code));
+  const nKosong = empty.filter((e) => e.status === "Kosong").length;
+  const nBlocked = empty.length - nKosong;
+  const totalBins = new Set([...liveBins, ...empty.map((e) => e.bin_code)]).size;
+
+  // ---- WMS: one row per bin + SKU + batch + expiry, plus one per empty bin ----
+  binSheet(wb, {
+    sheet: "WMS", tableName: "WMS", tab: C.navy, heading: `Laporan WMS harian · ${date}`,
+    sub: `Qty ${fmtN(sum("on_hand"))} · PICK ${fmtN(sum("pick"))} · b out ${fmtN(sum("b_out"))} · b in ${fmtN(sum("b_in"))} · Remain ${fmtN(sum("remain"))}` +
+      `   |   ${fmtN(live.length)} baris stok · ${fmtN(nKosong)} bin kosong` + (nBlocked ? ` · ${fmtN(nBlocked)} bin diblokir` : "") +
+      ` · ${fmtN(totalBins)} bin total` + (zeroed.length ? ` · ${fmtN(zeroed.length)} baris nol impor (sheet Nol impor)` : "") +
+      ` · dibuat ${made}`,
+    rows: live, empty,
+  });
 
   // ---- SAP: one row per SKU, with room for the SAP figure ---------------------
   const sap = wb.addWorksheet("SAP", { properties: { tabColor: { argb: C.green } } });
@@ -233,8 +340,11 @@ export function buildWmsDayWorkbook(rows: WmsDayRow[], date: string, generatedAt
 
   // ---- Nol impor: lines only the import or an adjustment zeroed ---------------
   if (zeroed.length > 0) {
-    binSheet(wb, "Nol impor", "NolImpor", C.grey, `Baris nol oleh impor/adjust · ${date}`,
-      `${fmtN(zeroed.length)} baris: tidak ada di file WMS pagi ini (atau di-adjust ke 0), tanpa pick/pindah. Bukan stok; tidak ikut sheet WMS dan SAP.`, zeroed);
+    binSheet(wb, {
+      sheet: "Nol impor", tableName: "NolImpor", tab: C.grey, heading: `Baris nol oleh impor/adjust · ${date}`,
+      sub: `${fmtN(zeroed.length)} baris: tidak ada di file WMS pagi ini (atau di-adjust ke 0), tanpa pick/pindah. Bukan stok; tidak ikut sheet WMS dan SAP.`,
+      rows: zeroed,
+    });
   }
 
   // ---- Catatan: what each column means ----------------------------------------
@@ -250,7 +360,10 @@ export function buildWmsDayWorkbook(rows: WmsDayRow[], date: string, generatedAt
     ["Adjust minus", "Stok dikurangi oleh impor WMS pagi (file lebih sedikit dari sistem), hitung ulang, atau Adjust manual.", C.grey],
     ["Remain Qty", "Stok setelah picking = Qty − PICK − b out + b in. Ini on hand besok, dan angka yang dibandingkan dengan SAP.", C.green],
     ["Status", "Ada stok (hijau) · Habis hari ini (kuning): habis karena pick/pindah.", C.navy],
-    ["Nol impor", "Baris yang hanya dinolkan oleh impor pagi (tidak ada di file WMS) atau Adjust, tanpa pick/pindah. Dipisah agar sheet WMS hanya berisi stok nyata.", C.grey],
+    ["Status: Kosong", "Bin tanpa stok hari ini (abu-abu). Satu baris per bin; kolom B–H kosong, kolom Isi terakhir menunjukkan barang yang terakhir keluar.", C.grey],
+    ["Status: Diblokir", "Bin diblokir di master lokasi. Tetap ditampilkan agar semua bin terlihat.", "FF9C0006"],
+    ["Isi terakhir", "Barang terakhir yang keluar dari bin kosong: item, description, batch, expired, jumlah, tanggal, dan alasannya — PICK, Bin to bin, Adjust, atau Impor nol. 'belum pernah terisi' = bin belum pernah berisi stok.", C.grey],
+    ["Nol impor", "Baris yang hanya dinolkan oleh impor pagi atau Adjust, tanpa pick/pindah. Bin-nya kini juga muncul di sheet WMS sebagai Kosong; sheet Nol impor menyimpan rinciannya untuk audit.", C.grey],
     ["–", "Tanda strip berarti 0.", C.navy],
     ["Filter & Total", "Tombol filter di setiap judul kolom. Baris Total ikut filter: hanya menjumlah baris yang terlihat.", C.navy],
     ["SAP", "Total per SKU dari sheet WMS. Isi Stok SAP (kuning); Selisih merah = WMS kurang dari SAP, kuning = WMS lebih.", C.gold],
