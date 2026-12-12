@@ -13,6 +13,7 @@ import { Dialog, DialogContent, DialogTrigger } from "@/components/ui/dialog";
 import { OtherPersonField, PersonNameField, usePersonName } from "@/components/app/person-name";
 import { MANUAL_REASONS, REASON_CODES, type ReasonCode } from "@/lib/inventory-control";
 import { expiryStatus } from "@/config/warehouse";
+import { expectedExpiry, expiryCheck, MISMATCH_LABEL } from "@/lib/batch-code";
 import { INVENTORY_SORTS, lineSortCompare, LOC_LABEL, skuSortCompare, SHELF_BUCKETS, locType, shelfBucket, stockKey, type InventorySort, type LocType, type ShelfBucket } from "@/lib/inventory-view";
 import { cn, fmtDate, fmtNum } from "@/lib/utils";
 import { createClient } from "@/lib/supabase/client";
@@ -326,6 +327,32 @@ export function InventoryClient({ packed, tasks, initialQuery, initialAbc, initi
   );
 }
 
+/**
+ * The item's shelf life in months (Master item, else the policy default), used
+ * to decode the expiry from a date-coded batch while it is typed. Debounced so
+ * typing a SKU does not send one request per digit. Same rule as Penerimaan,
+ * Cycle count and the bin page's putaway (lib/batch-code).
+ */
+function useShelfLifeMonths(sku: string, active: boolean) {
+  const [months, setMonths] = useState(48);
+  useEffect(() => {
+    if (!active) return;
+    let cancelled = false;
+    const t = setTimeout(async () => {
+      const db = createClient();
+      const { data: pol } = await db.rpc("inventory_policy");
+      let next = Number((pol as { default_shelf_life_months?: number } | null)?.default_shelf_life_months ?? 48);
+      if (sku.trim()) {
+        const { data: item } = await db.from("items").select("shelf_life_months").eq("sku", sku.trim().toUpperCase()).maybeSingle();
+        next = Number((item as { shelf_life_months?: number } | null)?.shelf_life_months ?? next);
+      }
+      if (!cancelled) setMonths(next);
+    }, 300);
+    return () => { cancelled = true; clearTimeout(t); };
+  }, [sku, active]);
+  return months;
+}
+
 /** Per-row stock identity correction (batch / expiry / SKU). Mirrors AdjustLineButton pattern. */
 function CorrectIdentityButton({ line }: { line: Line }) {
   const router = useRouter();
@@ -341,6 +368,15 @@ function CorrectIdentityButton({ line }: { line: Line }) {
   const [summary, setSummary] = useState("");
   const [approver, setApprover] = useState("");
   const [limit, setLimit] = useState(20);
+  const shelfLife = useShelfLifeMonths(sku, open);
+  // Typing a date-coded batch fills the expiry; an expiry that still differs is
+  // offered as a one-click fix (the batch is the physical truth on the carton).
+  const mismatch = expiryCheck(batch, expiry, shelfLife);
+  const setBatchAndExpiry = (v: string) => {
+    setBatch(v);
+    const exp = expectedExpiry(v, shelfLife);
+    if (exp) setExpiry(exp);
+  };
 
   // Approval limit from inventory_policy, fetched once per dialog open.
   useEffect(() => {
@@ -467,13 +503,19 @@ function CorrectIdentityButton({ line }: { line: Line }) {
               <div className="grid grid-cols-2 gap-2">
                 <div>
                   <Label htmlFor="ci-batch">Batch</Label>
-                  <Input id="ci-batch" value={batch} onChange={(e) => setBatch(e.target.value)} />
+                  <Input id="ci-batch" className="uppercase" value={batch} onChange={(e) => setBatchAndExpiry(e.target.value)} />
                 </div>
                 <div>
                   <Label htmlFor="ci-exp">Expired</Label>
                   <Input id="ci-exp" type="date" value={expiry} onChange={(e) => setExpiry(e.target.value)} required />
                 </div>
               </div>
+              {mismatch && (
+                <div className="rounded-md bg-warn/15 p-2 text-sm">
+                  Batch {batch.trim().toUpperCase()} → expired seharusnya <b>{fmtDate(mismatch.expected)}</b> ({MISMATCH_LABEL[mismatch.kind]}).{" "}
+                  <button type="button" className="underline" onClick={() => setExpiry(mismatch.expected)}>Pakai tanggal ini</button>
+                </div>
+              )}
               <div>
                 <Label htmlFor="ci-reason">Kode alasan</Label>
                 <Select id="ci-reason" value={reason} onChange={(e) => setReason(e.target.value as ReasonCode)} required>
@@ -510,6 +552,13 @@ function AddStockButton({ line }: { line: Line }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [summary, setSummary] = useState("");
+  const shelfLife = useShelfLifeMonths(sku, open);
+  const mismatch = expiryCheck(batch, expiry, shelfLife);
+  const setBatchAndExpiry = (v: string) => {
+    setBatch(v);
+    const exp = expectedExpiry(v, shelfLife);
+    if (exp) setExpiry(exp);
+  };
 
   const n = Number(qty);
   const ready = sku.trim().length > 0 && Number.isInteger(n) && n > 0 && !!expiry && !!reason && person.trim().length >= 2;
@@ -570,13 +619,19 @@ function AddStockButton({ line }: { line: Line }) {
               <div className="grid grid-cols-2 gap-2">
                 <div>
                   <Label htmlFor="as-batch">Batch</Label>
-                  <Input id="as-batch" value={batch} onChange={(e) => setBatch(e.target.value)} />
+                  <Input id="as-batch" className="uppercase" value={batch} onChange={(e) => setBatchAndExpiry(e.target.value)} />
                 </div>
                 <div>
                   <Label htmlFor="as-exp">Expired</Label>
                   <Input id="as-exp" type="date" value={expiry} onChange={(e) => setExpiry(e.target.value)} required />
                 </div>
               </div>
+              {mismatch && (
+                <div className="rounded-md bg-warn/15 p-2 text-sm">
+                  Batch {batch.trim().toUpperCase()} → expired seharusnya <b>{fmtDate(mismatch.expected)}</b> ({MISMATCH_LABEL[mismatch.kind]}).{" "}
+                  <button type="button" className="underline" onClick={() => setExpiry(mismatch.expected)}>Pakai tanggal ini</button>
+                </div>
+              )}
               <div>
                 <Label htmlFor="as-qty">Jumlah (karton)</Label>
                 <Input id="as-qty" type="number" inputMode="numeric" value={qty} onChange={(e) => setQty(e.target.value)} required />
