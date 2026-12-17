@@ -133,7 +133,7 @@ function deltaPt(series: (number | null)[]): number | null {
   return last - prev;
 }
 
-const LEVELS = ["A", "B", "C", "D", "E"];
+const LEVELS = ["A", "B", "C", "D", "E", "F"];
 const ACCURACY_DAYS = 30;
 // Expiry calendar ranges: up to 2 years per month, longer ranges per quarter
 // (60 monthly bars would be too thin to read).

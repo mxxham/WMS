@@ -9,7 +9,7 @@ import { PersonNameField, usePersonName } from "@/components/app/person-name";
 import { codeRangeText, plannedCodes, type Owner } from "@/lib/racks";
 import { cn, fmtNum } from "@/lib/utils";
 
-const LEVELS = ["A", "B", "C", "D", "E"];
+const LEVELS = ["A", "B", "C", "D", "E", "F"];
 
 /** The next aisle code after the layout's last one (CH -> CI), skipping codes already in use. */
 function nextAisle(order: string[]): string {
@@ -28,7 +28,7 @@ export function AddRacks({ aisleOrder }: { aisleOrder: string[] }) {
   const [open, setOpen] = useState(false);
   const [aisle, setAisle] = useState(nextAisle(aisleOrder));
   const [bays, setBays] = useState(20);
-  const [top, setTop] = useState("E");
+  const [top, setTop] = useState("F");
   const [owner, setOwner] = useState<Owner>("SHELL");
   const [reason, setReason] = useState("");
   const [person, setPerson] = usePersonName();

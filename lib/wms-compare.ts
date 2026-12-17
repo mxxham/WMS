@@ -27,7 +27,7 @@ export type CompareResult = {
 };
 
 const day = (d: string | null) => (d ?? "").slice(0, 10);
-const isRack = (bin: string) => /^C[A-Z]\d{2}[A-E]\d{2}$/.test(bin);
+const isRack = (bin: string) => /^C[A-Z]\d{2}[A-F]\d{2}$/.test(bin);
 
 function group(rows: StockRow[]) {
   const m = new Map<string, { bin: string; sku: string; description: string; qty: number; batches: Map<string, number> }>();

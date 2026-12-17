@@ -95,7 +95,7 @@ export default async function InventoryPage({ searchParams }: { searchParams: Pr
 
   async function stockTab(p: Params) {
     const aisle = /^[A-Z]{2}$/.test(p.aisle?.toUpperCase() ?? "") ? p.aisle!.toUpperCase() : undefined;
-    const level = /^[A-E]$/.test(p.level?.toUpperCase() ?? "") ? p.level!.toUpperCase() : undefined;
+    const level = /^[A-F]$/.test(p.level?.toUpperCase() ?? "") ? p.level!.toUpperCase() : undefined;
     const [lines, tasks, emptyRack] = await Promise.all([
       fetchAll<InvLine>((a, b) => supabase.from("inventory_detail")
         .select("bin_code, zone, rack, level, bin_status, sku, description, uom, upp, item_abc, batch_lot, quantity, expiry_date, received_date, days_remaining, held, hold_reasons")

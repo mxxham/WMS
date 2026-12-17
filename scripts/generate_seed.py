@@ -18,7 +18,7 @@ from openpyxl import load_workbook
 
 SRC = sys.argv[1] if len(sys.argv) > 1 else "Warehouse_Management_System.xlsx"
 TODAY = datetime.date(2026, 9, 24)  # snapshot date of the file
-RACK = re.compile(r"^(C[A-Z])(\d{2})([A-E])(\d{2})$")
+RACK = re.compile(r"^(C[A-Z])(\d{2})([A-F])(\d{2})$")
 
 wb = load_workbook(SRC, read_only=True, data_only=True)
 issues = collections.defaultdict(list)

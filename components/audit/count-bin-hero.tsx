@@ -4,7 +4,7 @@ import { cn } from "@/lib/utils";
 
 /** Rack bin CA17C01 -> aisle CA · rack 17 · level C · position 01 (RACK_BIN_REGEX shape).
  *  STAGING etc. are not rack locations and render as a code-only plate. */
-const RACK_PARTS = /^([A-Z]{2})(\d{2})([A-E])(\d{2})$/;
+const RACK_PARTS = /^([A-Z]{2})(\d{2})([A-F])(\d{2})$/;
 
 /**
  * The bin a checker is standing at, in the app's own palette (ckb-tint surface,

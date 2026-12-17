@@ -1,4 +1,4 @@
--- Block C picking end to end (0147, generic since 0165, no return since 0166): a stack in a floor slot is planned, reserved and posted
+﻿-- Block C picking end to end (0147, generic since 0165, no return since 0166): a stack in a floor slot is planned, reserved and posted
 -- like any bin, and the slot's pallet capacity still holds.
 -- save_plan accepts FA- slots, planning_stock reserves them, post_task books the pick and leaves the rest of the
 -- stack, and the stock may never leave Block C for any bin.
@@ -36,7 +36,7 @@ insert into bins (bin_code, zone, rack, level, position, status, capacity)
   values ('FA-01', 'FA', null, null, '01', 'active', 3);
 select pg_temp.check('fixture: FA-01 is a Block C slot', (select site = 'BLOCKC' from bins where bin_code = 'FA-01'));
 select set_config('t110.rack', (select b.bin_code from bins b
-  where b.bin_code ~ '^C[A-F]\d{2}[A-E]\d{2}$' and b.status = 'active' and b.owner = 'SHELL'
+  where b.bin_code ~ '^C[A-F]\d{2}[A-F]\d{2}$' and b.status = 'active' and b.owner = 'SHELL'
     and not exists (select 1 from inventory i where i.bin_id = b.id) order by b.bin_code limit 1), true);
 set role authenticated;
 select pg_temp.as_user('a1102222-2222-2222-2222-222222222222');

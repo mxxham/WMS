@@ -3,7 +3,7 @@ import { Button } from "@/components/ui/button";
 import { codeRangeText, type RackBin } from "@/lib/racks";
 import { cn } from "@/lib/utils";
 
-const LEVELS = ["A", "B", "C", "D", "E"];
+const LEVELS = ["A", "B", "C", "D", "E", "F"];
 
 /**
  * Sticky at the bottom while anything is selected: what is selected, level chips to keep only some

@@ -58,7 +58,7 @@ export function BinList({ bins, aisles, selected, onToggle }: {
         </Select>
         <Select aria-label="Level" value={f.level} onChange={(e) => set({ level: e.target.value })} className="w-auto">
           <option value="">Semua level</option>
-          {["A", "B", "C", "D", "E"].map((l) => <option key={l} value={l}>Level {l}</option>)}
+          {["A", "B", "C", "D", "E", "F"].map((l) => <option key={l} value={l}>Level {l}</option>)}
         </Select>
         <Select aria-label="Status" value={f.state} onChange={(e) => set({ state: e.target.value as Filters["state"] })} className="w-auto">
           <option value="">Semua status</option>

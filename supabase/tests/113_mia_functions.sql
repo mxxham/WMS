@@ -1,4 +1,4 @@
--- MIA functions (0153): rack -> MIA, nothing -> MIA, MIA -> rack, MIA -> nothing. Inventory / Admin only, no second
+﻿-- MIA functions (0153): rack -> MIA, nothing -> MIA, MIA -> rack, MIA -> nothing. Inventory / Admin only, no second
 -- approver, every call one append-only mia_events row, tied to a reconciliation line when given one.
 -- Runs in a transaction and rolls back. Every line prints PASS/FAIL.
 \set ON_ERROR_STOP on
@@ -28,7 +28,7 @@ grant all on r113 to authenticated;
 create temp table f113 as
   with racks as (
     select b.id, b.bin_code, row_number() over (order by b.bin_code) as n from bins b
-     where b.bin_code ~ '^C[A-Z][0-9]{2}[A-E][0-9]{2}$' and b.status = 'active' and public.bin_usable(b.id)
+     where b.bin_code ~ '^C[A-Z][0-9]{2}[A-F][0-9]{2}$' and b.status = 'active' and public.bin_usable(b.id)
        and not exists (select 1 from inventory i where i.bin_id = b.id))
   select (select id from items where sku = '550058593') as a_id,
          (select id from items where sku <> '550058593' order by sku limit 1) as b_id,

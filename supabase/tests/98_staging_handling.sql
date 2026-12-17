@@ -1,4 +1,4 @@
--- Staging handling (0134): Rekap inbound STAGE-IN rows are booked into STAGING once per arrival day, listed on the
+﻿-- Staging handling (0134): Rekap inbound STAGE-IN rows are booked into STAGING once per arrival day, listed on the
 -- Staging page and moved into a rack from there. Runs in a transaction and rolls back. Every line prints PASS/FAIL.
 \set ON_ERROR_STOP on
 \pset tuples_only on
@@ -30,7 +30,7 @@ values ('adjustment', (select id from items where sku = '550058593'), 'T98-OTHER
         (select id from bins where bin_code = 'STAGING'), '2030-01-01', 'FOUND', 'uji 98', 'Uji');
 insert into r98 select 'rack', to_jsonb(array_agg(bin_code)) from (
   select b.bin_code from bins b
-  where b.bin_code ~ '^C[A-Z][0-9]{2}[A-E][0-9]{2}$' and b.status = 'active' and public.bin_usable(b.id)
+  where b.bin_code ~ '^C[A-Z][0-9]{2}[A-F][0-9]{2}$' and b.status = 'active' and public.bin_usable(b.id)
     and not exists (select 1 from inventory i where i.bin_id = b.id)
   order by b.bin_code limit 6) x;
 create temp view v98 as

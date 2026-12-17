@@ -47,7 +47,7 @@ const PAGE = 300;
 
 const SORTS: Sort[] = INVENTORY_SORTS;
 
-const LEVELS = ["A", "B", "C", "D", "E"];
+const LEVELS = ["A", "B", "C", "D", "E", "F"];
 
 export function InventoryClient({ packed, tasks, initialQuery, initialAbc, initialSort, initialAisle, initialLevel, initialView, emptyBins = [], emptyRack = [], canAdjust = false }: {
   /** every empty rack position: a row with quantity 0 in "Per lokasi", and under "Per SKU" when the search finds it */

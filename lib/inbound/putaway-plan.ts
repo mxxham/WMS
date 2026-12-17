@@ -14,13 +14,13 @@ export type Pack = "Carton" | "Drum" | "Pail" | "Fluidbag" | "IBC";
  * may also stand on it full.
  */
 export const LEVELS: Record<Pack, string[]> = {
-  Carton: ["B", "C", "D", "E"], Drum: ["B", "C"], Pail: ["A"], Fluidbag: ["A", "B"], IBC: ["A", "B"],
+  Carton: ["B", "C", "D", "E", "F"], Drum: ["B", "C"], Pail: ["A"], Fluidbag: ["A", "B"], IBC: ["A", "B"],
 };
 /** Levels a LEFTOVER (below UPP) may use: level A, the pickface level, for every packaging. */
 export const LEFTOVER_LEVELS: Record<Pack, string[]> = {
   Carton: ["A"], Drum: ["A"], Pail: ["A"], Fluidbag: ["A"], IBC: ["A"],
 };
-const LEVEL_ORDER = ["B", "C", "D", "E", "A"];
+const LEVEL_ORDER = ["B", "C", "D", "E", "F", "A"];
 
 /** Packaging of a SKU: the picklist master first, then CAR, then the description (209L drum, 18kg pail, IBC, fluidbag). */
 export function packOf(sku: string, uom: string | null, description: string): Pack | null {
@@ -61,7 +61,7 @@ function hash(text: string): number {
 /**
  * Split each line into pallets (`floor(qty / upp)` full + one partial) and choose a bin for each:
  * - partial pallet (below UPP): the SKU's pickface (level A); else an empty level-A bin;
- * - full pallet: an empty allowed bin; levels B..E before A; a bin is used once.
+ * - full pallet: an empty allowed bin; levels B..F before A; a bin is used once.
  *
  * Grouping by SKU (a rack = aisle + bay, e.g. CB01). A SKU keeps filling the rack it started in; a new rack is,
  * in this order: 1. a rack that already holds the SKU (stock, or chosen by a receipt not posted yet), the one

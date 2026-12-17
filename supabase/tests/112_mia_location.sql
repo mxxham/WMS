@@ -1,4 +1,4 @@
--- MIA location (0152): the bin exists, nothing moves in or out of it except through the MIA functions
+﻿-- MIA location (0152): the bin exists, nothing moves in or out of it except through the MIA functions
 -- (app.mia_movement), it is not part of our side of the SAP comparison, and a full import never zeroes it.
 -- Runs in a transaction and rolls back. Every line prints PASS/FAIL.
 \set ON_ERROR_STOP on
@@ -22,7 +22,7 @@ grant execute on function pg_temp.check(text, boolean), pg_temp.fails(text, text
 create temp table f112 as
   select (select id from items where sku = '550058593') as item_id,
          (select b.id from bins b
-           where b.bin_code ~ '^C[A-Z][0-9]{2}[A-E][0-9]{2}$' and b.status = 'active' and public.bin_usable(b.id)
+           where b.bin_code ~ '^C[A-Z][0-9]{2}[A-F][0-9]{2}$' and b.status = 'active' and public.bin_usable(b.id)
              and not exists (select 1 from inventory i where i.bin_id = b.id)
            order by b.bin_code limit 1) as rack_id,
          (select id from bins where bin_code = 'MIA') as mia_id;

@@ -14,7 +14,11 @@ grant execute on function pg_temp.check(text, boolean), pg_temp.fails(text) to a
 
 select pg_temp.check('phantoms are NOT_PRESENT (CE33 all, CE32 pos 02, CE34 pos 01)',
   (select count(*) from bins where status = 'blocked' and block_kind = 'NOT_PRESENT'
-     and bin_code ~ '^(CE33[A-E]0[12]|CE32[A-E]02|CE34[A-E]01)$') = 20);
+     and bin_code ~ '^(CE33[A-F]0[12]|CE32[A-F]02|CE34[A-F]01)$') = 24);
+select pg_temp.check('level F mirrors level E in CB..CG (476 bins, CE pillars NOT_PRESENT)',
+  (select count(*) from bins where level = 'F' and zone in ('CB', 'CC', 'CD', 'CE', 'CF', 'CG')) = 476
+  and exists (select 1 from bins where bin_code = 'CE33F01' and block_kind = 'NOT_PRESENT')
+  and (select count(*) from bin_changes where changed_by_name = 'migrasi 0169' and field = 'CREATED') = 476);
 select pg_temp.check('CG and CH are CKB',
   (select bool_and(owner = 'CKB') and count(*) > 0 from bins where zone in ('CG', 'CH') and rack is not null));
 select pg_temp.check('CF21-CF40 level A is CKB and active again',
@@ -63,7 +67,7 @@ select pg_temp.check('occupancy excludes CKB, blocked, not present and planned b
   and not exists (select 1 from jsonb_array_elements(dashboard_summary()->'zones') z where z->>'zone' in ('CG', 'CH')));
 select pg_temp.check('the dashboard counts CKB, not present and planned apart',
   (dashboard_summary()->'bins'->>'ckb')::int = (select count(*) from bins where owner = 'CKB')
-  and (dashboard_summary()->'bins'->>'not_present')::int = 20
+  and (dashboard_summary()->'bins'->>'not_present')::int = 24
   and (dashboard_summary()->'bins'->>'planned')::int = 0
   and dashboard_summary()->'planned' = '[]'::jsonb);
 select pg_temp.check('the dashboard Diblokir counts only blocked bins, not pillars or plans',

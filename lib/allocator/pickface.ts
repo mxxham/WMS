@@ -14,7 +14,7 @@ import type { PickfaceAssignment, StockBin } from './types';
  * and is only a starting point — override it once real pickface assignments
  * exist.
  *
- * Levels B-E are always bulk/reserve — never auto-derived as pickfaces.
+ * Levels B-F are always bulk/reserve - never auto-derived as pickfaces.
  * This prevents bulk-to-bulk replenishment moves.
  */
 export function derivePickfaces(stock: StockBin[], config: AllocatorConfig): Map<string, PickfaceAssignment> {

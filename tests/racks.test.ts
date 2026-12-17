@@ -12,15 +12,15 @@ function test(name: string, fn: () => void) {
 }
 
 const bin = (code: string, o: Partial<RackBin> = {}): RackBin => {
-  const m = /^([A-Z]{2})(\d{2})([A-E])(\d{2})$/.exec(code);
+  const m = /^([A-Z]{2})(\d{2})([A-F])(\d{2})$/.exec(code);
   return {
     id: code, bin_code: code, zone: m ? m[1] : code, rack: m ? m[2] : null, level: m ? m[3] : null, position: m ? m[4] : null,
     status: 'active', block_kind: null, block_reason: null, owner: m ? 'SHELL' : null,
     total_qty: 0, fill_ratio: null, abc_class: null, min_expiry: null, skus: [], ...o,
   };
 };
-/** Every bin of a rack: levels A..E (or given), positions 01 and 02. */
-const rack = (zone: string, r: number, o: Partial<RackBin> = {}, levels = ['A', 'B', 'C', 'D', 'E']) =>
+/** Every bin of a rack: levels A..F (or given), positions 01 and 02. */
+const rack = (zone: string, r: number, o: Partial<RackBin> = {}, levels = ['A', 'B', 'C', 'D', 'E', 'F']) =>
   levels.flatMap((l) => ['01', '02'].map((p) => bin(`${zone}${String(r).padStart(2, '0')}${l}${p}`, o)));
 
 test('stateOf and usableForShell mirror bin_usable', () => {
@@ -42,7 +42,7 @@ test('floor plan follows 3D: racks 01-20 on face 0, 21-40 on face 1, rack 21 und
   assert.equal(a.faces[0][0].rack, '01');
   assert.equal(a.faces[1][0].rack, '21');
   assert.equal(a.faces[0][19].rack, '20');
-  assert.equal(a.faces[0][0].bins.length, 10);
+  assert.equal(a.faces[0][0].bins.length, 12);
   assert.equal(a.faces[0][5].bins.length, 0); // rack 06 has no bins: an empty slot, still drawn
 });
 
@@ -79,7 +79,8 @@ test('selectBayRange inside one face is a run of bays', () => {
 test('narrowLevels keeps the chosen levels only', () => {
   const bins = rack('CF', 21);
   assert.deepEqual(narrowLevels(bins, ['A']).map((b) => b.bin_code), ['CF21A01', 'CF21A02']);
-  assert.equal(narrowLevels(bins, []).length, 10); // no level chosen = all levels
+  assert.deepEqual(narrowLevels(bins, ['F']).map((b) => b.bin_code), ['CF21F01', 'CF21F02']);
+  assert.equal(narrowLevels(bins, []).length, 12); // no level chosen = all levels
 });
 
 test('codeRangeText names the first and last code and the count', () => {
@@ -96,6 +97,9 @@ test('plannedCodes mirrors plan_racks_preview', () => {
   assert.equal(codes[2], 'CI01B01');
   assert.equal(codes[codes.length - 1], 'CI30D02');
   assert.ok(!codes.includes('CI11A01') && !codes.includes('CI31A01') && codes.includes('CI21A01'));
+  const withF = plannedCodes('CI', 10, ['A', 'B', 'C', 'D', 'E', 'F']);
+  assert.equal(withF.length, 240);
+  assert.equal(withF[withF.length - 1], 'CI30F02');
 });
 
 test('overlay precedence: not present, planned, blocked, then CKB', () => {

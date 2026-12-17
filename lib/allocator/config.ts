@@ -80,7 +80,7 @@ export interface AllocatorConfig {
    * Which rack levels are eligible for pickface assignment.
    * Only bins with a level in this list will be auto-derived as pickfaces.
    * Default: ['A'] — only ground floor (Level A) bins are pickfaces.
-   * Levels B-E are always bulk/reserve stock.
+   * Levels B-F are always bulk/reserve stock.
    */
   pickfaceLevels: string[];
   /**
@@ -124,7 +124,7 @@ export const DEFAULT_CONFIG: AllocatorConfig = {
   // deliberately excluded from Shell picking: the FEFO route never goes there.
   // 0132: any aisle C? may hold Shell racks (new aisles are added on Rak & Lokasi); which bins Shell may
   // use comes from the database (state + owner), passed in as blockedBins / bin_status.
-  rackLocationPattern: /^C[A-Z]\d{2}[A-E]\d{2}$/,
+  rackLocationPattern: /^C[A-Z]\d{2}[A-F]\d{2}$/,
   blockCLocationPattern: /^F[A-Z]-\d{2}$/,
   blockCLanes: ['FA', 'FB'],
   excludedLocations: ['STAGING', 'STAGING_INB', 'STAGING_OUT', 'Quarantine', 'QUARANTINE'],
@@ -139,9 +139,9 @@ export const DEFAULT_CONFIG: AllocatorConfig = {
    */
   blockedBins: [
     'CE33A01', 'CE33A02', 'CE33B01', 'CE33B02', 'CE33C01',
-    'CE33C02', 'CE33D01', 'CE33D02', 'CE33E01', 'CE33E02',
-    'CE32A02', 'CE32B02', 'CE32C02', 'CE32D02', 'CE32E02',
-    'CE34A01', 'CE34B01', 'CE34C01', 'CE34D01', 'CE34E01',
+    'CE33C02', 'CE33D01', 'CE33D02', 'CE33E01', 'CE33E02', 'CE33F01', 'CE33F02',
+    'CE32A02', 'CE32B02', 'CE32C02', 'CE32D02', 'CE32E02', 'CE32F02',
+    'CE34A01', 'CE34B01', 'CE34C01', 'CE34D01', 'CE34E01', 'CE34F01',
     // Level A of CF21-CF40 holds the CKB 3PL's goods (29 Oct 2026, migration 0120 blocks them in the DB).
     ...Array.from({ length: 20 }, (_, i) => [`CF${21 + i}A01`, `CF${21 + i}A02`]).flat(),
   ],
@@ -149,7 +149,7 @@ export const DEFAULT_CONFIG: AllocatorConfig = {
   aisleSequence: ['CA', 'CB', 'CC', 'CD', 'CE', 'CF', 'CG'],
   baysPerSide: 20,
   serpentine: true,
-  levelSequence: ['A', 'B', 'C', 'D', 'E'],
+  levelSequence: ['A', 'B', 'C', 'D', 'E', 'F'],
 
   splitPalletAndCaseTasks: true,
   maxLinesPerPicklist: 0,

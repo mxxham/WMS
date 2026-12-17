@@ -1,4 +1,4 @@
--- Putaway sheet expiry typo (0135): a sheet expiry that disagrees with its batch code is matched to the bin's line
+﻿-- Putaway sheet expiry typo (0135): a sheet expiry that disagrees with its batch code is matched to the bin's line
 -- with the batch-code expiry, not reported as "Bin sudah berisi stok lain". Runs in a transaction and rolls back.
 -- Every line prints PASS/FAIL.
 \set ON_ERROR_STOP on
@@ -26,7 +26,7 @@ insert into items (sku, description, uom, upp, shelf_life_months) values
 insert into r99 select 'exp', to_jsonb(public.batch_expected_expiry((select id from items where sku = 'T99-A'), '02K26JJ'));
 insert into r99 select 'bins', to_jsonb(array_agg(bin_code)) from (
   select b.bin_code from bins b
-  where b.bin_code ~ '^C[A-Z][0-9]{2}[A-E][0-9]{2}$' and b.status = 'active' and public.bin_usable(b.id)
+  where b.bin_code ~ '^C[A-Z][0-9]{2}[A-F][0-9]{2}$' and b.status = 'active' and public.bin_usable(b.id)
     and not exists (select 1 from inventory i where i.bin_id = b.id)
   order by b.bin_code limit 4) x;
 insert into movements (type, item_id, batch_lot, quantity, to_bin_id, expiry_date, reason_code, note, by_name)

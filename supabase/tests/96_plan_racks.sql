@@ -30,6 +30,11 @@ select pg_temp.as_user('a9611111-1111-1111-1111-111111111111');
 select pg_temp.check('levels must start at A and be contiguous',
   pg_temp.fails($q$select plan_racks('CI', 10, array['B','C'], 'SHELL', 'x', 'Adm')$q$, 'Level%')
   and pg_temp.fails($q$select plan_racks('CI', 10, array['A','C'], 'SHELL', 'x', 'Adm')$q$, 'Level%'));
+select pg_temp.check('level F is allowed when levels run contiguously from A',
+  (select count(*) = 24 and bool_and(not exists) from plan_racks_preview('CI', 1, array['A','B','C','D','E','F'], 'SHELL'))
+  and exists (select 1 from plan_racks_preview('CI', 1, array['A','B','C','D','E','F'], 'SHELL') where bin_code = 'CI01F02')
+  and pg_temp.fails($q$select plan_racks_preview('CI', 1, array['A','B','D'], 'SHELL')$q$, 'Level%')
+  and pg_temp.fails($q$select plan_racks_preview('CI', 1, array['A','G'], 'SHELL')$q$, 'Level%'));
 select pg_temp.check('bays per face between 1 and 20, aisle like CI',
   pg_temp.fails($q$select plan_racks('CI', 21, array['A'], 'SHELL', 'x', 'Adm')$q$, '%1-20%')
   and pg_temp.fails($q$select plan_racks('XI', 2, array['A'], 'SHELL', 'x', 'Adm')$q$, '%aisle%'));

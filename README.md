@@ -56,7 +56,7 @@ Bin labels · scanning · 3D stock · FEFO allocation · picklists · waves · a
 
 <table>
 <tr><th align="left">Area</th><th align="left">What it does</th></tr>
-<tr><td><b>Labels</b></td><td>Rack column strips A–E on A4 (two 95 × 85 mm columns per sheet) or single 80 × 85 mm cells, vector QR + Code 128, black-and-white mode for thermal printers</td></tr>
+<tr><td><b>Labels</b></td><td>Rack column strips A–F on A4 (two 95 × 85 mm columns per sheet; a six-level upright continues its level F on the next sheet) or single 80 × 85 mm cells, vector QR + Code 128, black-and-white mode for thermal printers</td></tr>
 <tr><td><b>Pallet cards</b></td><td>Upload a Form Checker workbook on <code>Kartu palet</code> — one A4 landscape card per pallet row, print per shipment or the whole file at once; huge fonts (SKU 140 pt, quantity and batch 64 pt, location 96 pt) to read from the floor with the item stacked up high, UoM from the item master, hand-fill lines when the file leaves Location/Batch empty; parser spec in <code>docs/FORM_CHECKER_FORMAT.md</code></td></tr>
 <tr><td><b>Scan</b></td><td>Phone camera or USB/Bluetooth scanner, always focused, submits on Enter</td></tr>
 <tr><td><b>3D warehouse</b></td><td>2,970 bins in one draw call, rendered on demand, colour by ABC, utilisation or expiry</td></tr>
@@ -76,7 +76,7 @@ Full allocation rules: **`docs/ALLOCATOR.md`** · Inventory control: **`docs/INV
 <summary><b>Label sample — 203 dpi print output</b></summary>
 
 <p align="center">
-  <img src="docs/label-samples/contoh-strip-203dpi.png" width="260" alt="Sample A–E rack label strip, 203 dpi" />
+  <img src="docs/label-samples/contoh-strip-203dpi.png" width="260" alt="Sample rack label strip, 203 dpi" />
 </p>
 
 </details>
@@ -433,7 +433,7 @@ Test: `supabase/tests/14`–`31`, plus `tests/carry-over.test.ts`, `tests/wave-e
 <details>
 <summary><b>Labels</b></summary>
 
-- **Rack column strips A–E, one 80 × 85 mm cell per level**, following the sample photos. The operator finds every level from the floor without climbing.
+- **Rack column strips A–F, one 80 × 85 mm cell per level**, following the sample photos. The operator finds every level from the floor without climbing.
 - **QR plus a level colour band, with Code 128 optional.** The QR stays readable even when the label is bent around the column; Code 128 is there for older laser scanners.
 - **Barcodes are rendered as vectors**, not PNG images. Module edges stay sharp on a 203 dpi printer (tested: every code read by zbar).
 - **A 3 mm quiet zone is kept around the QR and Code 128.** A scanner needs white space to recognise the start and end of a code.

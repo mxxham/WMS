@@ -1,7 +1,7 @@
 /**
  * Rack-upright strips on A4 (Label page, "Strip tiang rak"): the original cell layout (QR above the
- * colour band) made compact, two strips side by side, each at least 8.5 cm wide, no arrows, all five
- * levels of both uprights on one sheet. Builds the real PDF.
+ * colour band) made compact, two strips side by side, each at least 8.5 cm wide, no arrows, five
+ * levels per sheet (a level-F cell continues on the next sheet). Builds the real PDF.
  * Run with --conditions=react-server (lib/labels.ts is server-only).
  */
 import { strict as assert } from 'node:assert';
@@ -18,8 +18,10 @@ console.log('\nLabel strips on A4');
 
 const MM = 72 / 25.4;
 const A4 = { w: 210 * MM, h: 297 * MM };
-const upright = (zone: string, rack: string, position: string): LabelBin[] =>
-  ['A', 'B', 'C', 'D', 'E'].map((level) => ({ bin_code: `${zone}${rack}${level}${position}`, zone, rack, level, position, abc_class: 'A' }));
+const FIVE = ['A', 'B', 'C', 'D', 'E'];
+const SIX = [...FIVE, 'F'];
+const upright = (zone: string, rack: string, position: string, levels = SIX): LabelBin[] =>
+  levels.map((level) => ({ bin_code: `${zone}${rack}${level}${position}`, zone, rack, level, position, abc_class: 'A' }));
 
 async function pages(bins: LabelBin[]) {
   const doc = await PDFDocument.load(await buildLabelPdf(bins, { layout: 'strip', colorMode: 'color', includeCode128: true }));
@@ -44,13 +46,18 @@ async function pages(bins: LabelBin[]) {
     assert.ok(a.qrWithCode128Mm >= 20, 'QR under 2 cm is too small to scan reliably');
     assert.ok(a.bandMm * 72 / 25.4 >= LABEL.minBinCodePt * 0.9, 'the band cannot hold the minimum bin code size');
   });
-  await test('two uprights: one A4 sheet', async () => {
-    const p = await pages([...upright('CA', '01', '01'), ...upright('CA', '01', '02')]);
+  await test('two five-level uprights: one A4 sheet', async () => {
+    const p = await pages([...upright('CA', '01', '01', FIVE), ...upright('CA', '01', '02', FIVE)]);
     assert.equal(p.length, 1);
     assert.ok(Math.abs(p[0].width - A4.w) < 0.5 && Math.abs(p[0].height - A4.h) < 0.5, `page ${p[0].width}x${p[0].height} pt is not A4`);
   });
-  await test('three uprights: two sheets (the second has one strip)', async () => {
-    const p = await pages([...upright('CA', '01', '01'), ...upright('CA', '01', '02'), ...upright('CA', '02', '01')]);
+  await test('a six-level upright continues its level-F cells on a second A4 sheet', async () => {
+    const p = await pages(upright('CA', '01', '01'));
+    assert.equal(p.length, 2);
+    assert.ok(p.every((s) => Math.abs(s.width - A4.w) < 0.5 && Math.abs(s.height - A4.h) < 0.5), 'both sheets are A4');
+  });
+  await test('three five-level uprights: two sheets (the second has one strip)', async () => {
+    const p = await pages([...upright('CA', '01', '01', FIVE), ...upright('CA', '01', '02', FIVE), ...upright('CA', '02', '01', FIVE)]);
     assert.equal(p.length, 2);
   });
   await test('floor bins (no rack) are packed five to a strip, not one strip each', async () => {
@@ -60,7 +67,7 @@ async function pages(bins: LabelBin[]) {
   await test('Per sel is unchanged: one 80 x 85 mm page per bin', async () => {
     const doc = await PDFDocument.load(await buildLabelPdf(upright('CA', '01', '01'), { layout: 'cell', colorMode: 'mono', includeCode128: false }));
     const s = doc.getPages().map((p) => p.getSize());
-    assert.equal(s.length, 5);
+    assert.equal(s.length, 6);
     assert.ok(Math.abs(s[0].width - 80 * MM) < 0.5 && Math.abs(s[0].height - 85 * MM) < 0.5);
   });
 

@@ -23,7 +23,7 @@ export const lineKey = (l: Pick<StockLine, "bin_code" | "sku" | "batch_lot" | "e
   `${l.bin_code}|${l.sku}|${l.batch_lot}|${l.expiry_date ?? ""}`;
 
 /**
- * The order of the sheet: aisle, then bay 01 → 40, then level A → E, then position. Bay 01 is on top
+ * The order of the sheet: aisle, then bay 01 → 40, then level A → F, then position. Bay 01 is on top
  * and bay 40 at the bottom, whatever the walking route is. A code that is not a rack location sorts last.
  */
 export function compareBins(a: string, b: string): number {

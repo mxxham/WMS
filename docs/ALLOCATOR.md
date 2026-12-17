@@ -15,7 +15,7 @@ Per demand line (one shipment + one material; multiple SAP orders for the same
 shipment/material are merged and their order numbers kept for traceability):
 
 1. **Eligibility.** A bin is pickable only if it is a rack location
-   (`C[A-G]dd[A-E]dd`), status `Aktif`, qty > 0, not blocked, and has at least
+   (`C[A-Z]dd[A-F]dd`), status `Aktif`, qty > 0, not blocked, and has at least
    `minRemainingShelfLifeDays` of life left at the run date. `STAGING`,
    `STAGING_INB` and `Quarantine` are never picked from.
 2. **FEFO.** The earliest expiry date still on hand, in the pickface *or* the reserve, is served first. No bin with

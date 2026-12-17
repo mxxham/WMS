@@ -25,7 +25,7 @@ const date = (d: string) => new Date(`${d}T00:00:00Z`);
 
 /** One stock row. A rack code is a rack bin; FA-01 is a Block C slot (a stack). */
 function bin(location: string, sku: string, expiry: string, qty: number, batch = 'B1'): StockBin {
-  const rack = /^C[A-Z]\d{2}[A-E]\d{2}$/.test(location);
+  const rack = /^C[A-Z]\d{2}[A-F]\d{2}$/.test(location);
   return {
     binId: `${location}|${sku}|${batch}`, location, aisle: location.slice(0, 2),
     bay: rack ? parseInt(location.slice(2, 4)) : parseInt(location.slice(3, 5)), level: rack ? location.slice(4, 5) : 'A',

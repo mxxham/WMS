@@ -25,7 +25,7 @@ type Warn = { bin_code: string; sku: string; qty: number; reserved: number; wave
 // Phone: a card per line (labels above the inputs). md and up: one table row (header row above).
 const GRID = "md:grid-cols-[6.5rem_minmax(0,1fr)_9.5rem_10rem_4.5rem_6.5rem_9rem]";
 const FIELD = "h-9 px-2 text-sm";
-const LEVELS = ["A", "B", "C", "D", "E"];
+const LEVELS = ["A", "B", "C", "D", "E", "F"];
 const today = () => new Date().toLocaleDateString("sv-SE", { timeZone: "Asia/Jakarta" });
 
 /**

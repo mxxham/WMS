@@ -1,4 +1,4 @@
--- MIA out of every stock total (0154): inventory_detail / bin_summary / the daily WMS report / Buku stok leave MIA out,
+﻿-- MIA out of every stock total (0154): inventory_detail / bin_summary / the daily WMS report / Buku stok leave MIA out,
 -- inventory_detail_all keeps it (Lacak batch), and saving the layout gives MIA no 3D position.
 -- Runs in a transaction and rolls back. Every line prints PASS/FAIL.
 \set ON_ERROR_STOP on
@@ -17,11 +17,11 @@ grant execute on function pg_temp.check(text, boolean), pg_temp.as_user(uuid) to
 create temp table f114 as
   select (select id from items where sku = '550058593') as a_id,
          (select b.id from bins b
-           where b.bin_code ~ '^C[A-Z][0-9]{2}[A-E][0-9]{2}$' and b.status = 'active' and public.bin_usable(b.id)
+           where b.bin_code ~ '^C[A-Z][0-9]{2}[A-F][0-9]{2}$' and b.status = 'active' and public.bin_usable(b.id)
              and not exists (select 1 from inventory i where i.bin_id = b.id)
            order by b.bin_code limit 1) as rack_id,
          (select b.bin_code from bins b
-           where b.bin_code ~ '^C[A-Z][0-9]{2}[A-E][0-9]{2}$' and b.status = 'active' and public.bin_usable(b.id)
+           where b.bin_code ~ '^C[A-Z][0-9]{2}[A-F][0-9]{2}$' and b.status = 'active' and public.bin_usable(b.id)
              and not exists (select 1 from inventory i where i.bin_id = b.id)
            order by b.bin_code limit 1) as rack_code;
 create temp table day114 as select (now() at time zone 'Asia/Jakarta')::date as d;

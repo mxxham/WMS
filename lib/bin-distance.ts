@@ -1,7 +1,7 @@
 /**
  * How far a rack bin is from another, for "nearest empty bin": same aisle
  * first, then fewer racks away, then fewer levels up or down, then the same
- * position. Aisles are CA..CG, racks 01..40, levels A..E, positions 01/02.
+ * position. Aisles are CA..CG, racks 01..40, levels A..F, positions 01/02.
  */
 export type BinParts = { zone: string; rack: string | null; level: string | null; position: string | null };
 

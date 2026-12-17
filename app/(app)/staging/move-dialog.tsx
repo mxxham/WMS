@@ -11,7 +11,7 @@ import { BinScanInput } from "@/components/app/bin-scan-input";
 import { movable, moveSentence, type StagingLine } from "@/lib/staging";
 import { fmtNum } from "@/lib/utils";
 
-const RACK = /^C[A-Z]\d{2}[A-E]\d{2}$/;
+const RACK = /^C[A-Z]\d{2}[A-F]\d{2}$/;
 
 /**
  * Move one staging line (or part of it) into a rack. The rack field takes a hardware scanner (it types the

@@ -112,7 +112,7 @@ cartons per pallet, read from the WMS row and falling back to `MASTER DATA`.
 **Stock identity is `bin + SKU + batch + expiry`.** Two expiry dates inside one batch in one bin are
 two stock rows. Never collapse them.
 
-**Pickable bins.** Rack location `C[A-Z]dd[A-E]dd` (`RACK_BIN_REGEX`, `config/warehouse.ts:11`; aisle
+**Pickable bins.** Rack location `C[A-Z]dd[A-F]dd` (`RACK_BIN_REGEX`, `config/warehouse.ts:11`; aisle
 `CG` exists in the data but is missing from the mapping table), status `Aktif`, qty > 0, not blocked,
 at least `minRemainingShelfLifeDays` of life left at the run date. `STAGING`, `STAGING_INB` and
 `Quarantine` are never picked from.
@@ -432,7 +432,7 @@ Second app behind the same login; spec `docs/CKB_3PL.md` — read it before touc
   (`KEPT` when the file lists the stock, else `ZEROED`). Still untouched: bins with rows validation rejected
   (`keep_bins`) and CKB racks; `import_holds` / `resolve_import_holds` remain for those and for history. SQL test 70.
 - **Stock Opname Rak, formerly Cek stok rak (0144, `/stockopname`, `lib/stockcheck*.ts`, user request 17 Nov 2026)**: one aisle bin by bin (bay 01 on top,
-  40 at the bottom, then level A-E, then position), NOT blind: the system's quantity, batch and expiry are inputs filled
+  40 at the bottom, then level A-F, then position), NOT blind: the system's quantity, batch and expiry are inputs filled
   with what it holds. Typed changes go to `apply_rack_check` in ONE save, all or none: quantity = one adjustment of the
   difference; batch / expiry = the stock moves to its new identity (-q old, +q new, merging when the bin has it; refused
   while an open wave task points at the old identity); `add` = stock found that the system lacks (expiry required).

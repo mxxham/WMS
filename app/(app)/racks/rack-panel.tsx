@@ -4,10 +4,10 @@ import { stateOf, type Bay, type RackBin } from "@/lib/racks";
 import { cn, fmtNum } from "@/lib/utils";
 import { OwnerBadge, StateBadge } from "./badges";
 
-const LEVELS = ["E", "D", "C", "B", "A"];
+const LEVELS = ["F", "E", "D", "C", "B", "A"];
 
 /**
- * One rack, seen from the front: level E on top, two pallet positions per level, each as its location
+ * One rack, seen from the front: level F on top, two pallet positions per level, each as its location
  * plate with what it holds. Plates toggle the selection; the selection bar below acts on them.
  */
 export function RackPanel({ bay, behind, selected, onToggle, onClose }: {

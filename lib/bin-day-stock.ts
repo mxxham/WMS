@@ -35,7 +35,7 @@ export function groupDayRows(rows: DayRow[]): BinDayGroup[] {
 export function binQuery(raw: string): { kind: "exact" | "prefix"; code: string } | null {
   const code = raw.trim().toUpperCase();
   if (code.length < 2 || !/^[A-Z0-9_]+$/.test(code)) return null;
-  const exact = /^C[A-Z]\d{2}[A-E]\d{2}$/.test(code) || /^(STAGING(_INB|_OUT)?|QUARANTINE|STG_\d{2})$/.test(code);
+  const exact = /^C[A-Z]\d{2}[A-F]\d{2}$/.test(code) || /^(STAGING(_INB|_OUT)?|QUARANTINE|STG_\d{2})$/.test(code);
   return { kind: exact ? "exact" : "prefix", code };
 }
 

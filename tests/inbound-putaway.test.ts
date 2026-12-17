@@ -9,9 +9,9 @@ function test(name: string, fn: () => void) {
 }
 console.log('\nAuto putaway');
 
-// Empty rack bins: aisles CA and CB, racks 01..05, levels A..E, position 01.
+// Empty rack bins: aisles CA and CB, racks 01..05, levels A..F, position 01.
 const bins: string[] = [];
-for (const a of ['CA', 'CB']) for (let r = 1; r <= 5; r++) for (const l of 'ABCDE') bins.push(`${a}${String(r).padStart(2, '0')}${l}01`);
+for (const a of ['CA', 'CB']) for (let r = 1; r <= 5; r++) for (const l of 'ABCDEF') bins.push(`${a}${String(r).padStart(2, '0')}${l}01`);
 const line = (o: Partial<PutawayLine>): PutawayLine => ({ line: 1, sku: '550070614', uom: 'CAR', description: 'Hlx_4*4L', quantity: 72, upp: 36, ...o });
 const levelOf = (b: string | null) => b?.[4];
 const rackOf = (b: string | null) => b?.slice(0, 4);
@@ -37,7 +37,7 @@ test('the rest below a full pallet goes to the pickface (level A)', () => {
   assert.deepEqual(r.pallets.map((p) => [p.quantity, p.full, p.bin]), [[36, true, r.pallets[0].bin], [36, true, r.pallets[1].bin], [8, false, 'CB03A01']]);
 });
 
-test('full pallets prefer the pickface aisle, nearest rack, levels B..E before A', () => {
+test('full pallets prefer the pickface aisle, nearest rack, levels B..F before A', () => {
   const r = planPutaway({ lines: [line({ quantity: 36 })], emptyBins: bins, pickfaces: new Map([['550070614', 'CB03A01']]) });
   assert.equal(r.pallets[0].bin, 'CB03B01');
 });
@@ -107,11 +107,18 @@ test('level A is only for leftovers: a full carton or drum pallet never goes to 
   assert.deepEqual(drum.pallets.map((p) => p.bin), ['CE20B01', null], 'drum full pallets: B or C only');
 });
 
-test('the 29 Oct case: full pallets of 550038021 use B..E, only the 4-carton leftover uses A', () => {
-  const free = ['CE20D01', 'CE20D02', 'CE20E01', 'CE20E02', 'CE20A01', 'CE20A02', 'CE19D01', 'CE19D02', 'CE18A01', 'CE22A01', 'CE16D01', 'CE16D02'];
+test('a full carton pallet may use level F, after B..E', () => {
+  const r = planPutaway({ lines: [line({ quantity: 36 })], emptyBins: ['CE20F01', 'CE20E01'], pickfaces: new Map() });
+  assert.equal(r.pallets[0].bin, 'CE20E01', 'E before F');
+  const onlyF = planPutaway({ lines: [line({ quantity: 36 })], emptyBins: ['CE20F01'], pickfaces: new Map() });
+  assert.equal(onlyF.pallets[0].bin, 'CE20F01');
+});
+
+test('the 29 Oct case: full pallets of 550038021 use B..F, only the 4-carton leftover uses A', () => {
+  const free = ['CE20F01', 'CE20D01', 'CE20D02', 'CE20E01', 'CE20E02', 'CE20A01', 'CE20A02', 'CE19D01', 'CE19D02', 'CE18A01', 'CE22A01', 'CE16D01', 'CE16D02'];
   const r = planPutaway({ lines: [line({ sku: '550038021', quantity: 400 })], emptyBins: free, pickfaces: new Map() });
   const full = r.pallets.filter((p) => p.full), rest = r.pallets.filter((p) => !p.full);
-  assert.ok(full.every((p) => p.bin === null || 'BCDE'.includes(p.bin[4])), full.map((p) => p.bin).join(','));
+  assert.ok(full.every((p) => p.bin === null || 'BCDEF'.includes(p.bin[4])), full.map((p) => p.bin).join(','));
   assert.equal(rest[0].bin![4], 'A');
 });
 

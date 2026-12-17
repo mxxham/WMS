@@ -1,4 +1,4 @@
--- Check preview (0156): recon_check_preview returns the plan a check would produce, stores nothing, and raises the
+﻿-- Check preview (0156): recon_check_preview returns the plan a check would produce, stores nothing, and raises the
 -- same errors as recon_check_bin. Runs in a transaction and rolls back. Every line prints PASS/FAIL.
 \set ON_ERROR_STOP on
 \pset tuples_only on
@@ -24,9 +24,9 @@ grant all on r116 to authenticated;
 -- Fixture: 10 cartons of an existing SKU in an empty Shell rack bin; SAP says 0, so WMS holds more.
 create temp table f116 as
   select (select id from items where sku = '550058593') as item_id,
-         (select b.id from bins b where b.bin_code ~ '^C[A-Z][0-9]{2}[A-E][0-9]{2}$' and b.status = 'active' and public.bin_usable(b.id)
+         (select b.id from bins b where b.bin_code ~ '^C[A-Z][0-9]{2}[A-F][0-9]{2}$' and b.status = 'active' and public.bin_usable(b.id)
             and not exists (select 1 from inventory i where i.bin_id = b.id) order by b.bin_code limit 1) as rack_id,
-         (select b.bin_code from bins b where b.bin_code ~ '^C[A-Z][0-9]{2}[A-E][0-9]{2}$' and b.status = 'active' and public.bin_usable(b.id)
+         (select b.bin_code from bins b where b.bin_code ~ '^C[A-Z][0-9]{2}[A-F][0-9]{2}$' and b.status = 'active' and public.bin_usable(b.id)
             and not exists (select 1 from inventory i where i.bin_id = b.id) order by b.bin_code limit 1) as rack;
 grant select on f116 to authenticated;
 insert into movements (type, item_id, batch_lot, quantity, to_bin_id, expiry_date, reason_code, note, by_name)

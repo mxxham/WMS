@@ -139,7 +139,7 @@ function drawCell(page: PDFPage, bin: LabelBin, originY: number, opt: LabelOptio
   centered(page, info, fonts.reg, infoSize, cx, bandY - d.infoGapMm * MM - infoSize * 0.8, BLACK);
 }
 
-/** Groups rack bins into upright strips: same aisle + rack + position, levels A..E. */
+/** Groups rack bins into upright strips: same aisle + rack + position, levels A..F. */
 function toStrips(bins: LabelBin[]): LabelBin[][] {
   const groups = new Map<string, LabelBin[]>();
   for (const b of bins) {
@@ -167,8 +167,8 @@ export async function buildLabelPdf(bins: LabelBin[], opt: LabelOptions): Promis
       drawCell(page, b, 0, opt, fonts, true);
     }
   } else {
-    // A4 portrait (LABEL.a4): two uprights side by side, the Per sel layout made compact, all five
-    // levels on one sheet, no arrows. Print at 100%.
+    // A4 portrait (LABEL.a4): two uprights side by side, the Per sel layout made compact, five
+    // levels per sheet (a six-level upright continues on the next sheet), no arrows. Print at 100%.
     const g = LABEL.a4;
     const SW = g.stripWidthMm * MM, CH = g.cellHeightMm * MM, M = g.marginMm * MM;
     const xs = [M, M + SW + g.gapMm * MM];

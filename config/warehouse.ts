@@ -10,7 +10,7 @@ export const WAREHOUSE_NAME = `${BRAND.owner} · WSM SUB 2 Surabaya`;
 export const NEAR_EXPIRY_DAYS = 90;
 
 /** Bin code format found in the WMS sheet: Aisle(2) Rack(2) Level(1) Position(2), e.g. CA01C01. */
-export const RACK_BIN_REGEX = /^(C[A-Z])(\d{2})([A-E])(\d{2})$/;
+export const RACK_BIN_REGEX = /^(C[A-Z])(\d{2})([A-F])(\d{2})$/;
 
 
 /** Non-rack locations present in the sheet. They are imported as floor bins. */
@@ -68,6 +68,7 @@ export const LEVEL_COLORS: Record<string, { hex: string; name: string }> = {
   C: { hex: "#F6E21B", name: "Kuning" },
   D: { hex: "#3FA34D", name: "Hijau" },
   E: { hex: "#3C8DDE", name: "Biru" },
+  F: { hex: "#7B3FA0", name: "Ungu" },
 };
 
 /**
@@ -81,10 +82,11 @@ export const LEVEL_COLORS_WEB: Record<string, string> = {
   C: "#2C7DA0",
   D: "#61A5C2",
   E: "#A9D6E5",
+  F: "#D6EEF5",
 };
 
-/** Order of cells on an upright strip, top to bottom (as requested: A first, E last). */
-export const STRIP_LEVEL_ORDER = ["A", "B", "C", "D", "E"] as const;
+/** Order of cells on an upright strip, top to bottom (as requested: A first, F last). */
+export const STRIP_LEVEL_ORDER = ["A", "B", "C", "D", "E", "F"] as const;
 
 /**
  * Which way the arrow points for each pallet position in a bay.
@@ -102,8 +104,8 @@ export const LABEL = {
   minInfoPt: 8,
   /**
    * "Strip tiang rak" on A4 portrait (210 x 297 mm): the Per sel cell layout made compact, 95 mm
-   * wide, two uprights side by side, all five levels on one sheet, no arrows.
-   * 5 + 95 + 10 + 95 + 5 = 210 across; 5 x 57 = 285 down, centred (6 mm top and bottom). QR 22 mm with Code 128 (31 mm
+   * wide, two uprights side by side, five levels per sheet (a level-F cell continues on the next
+   * sheet), no arrows. 5 + 95 + 10 + 95 + 5 = 210 across; 5 x 57 = 285 down, centred (6 mm top and bottom). QR 22 mm with Code 128 (31 mm
    * without), still with the 3 mm quiet zone; the bin code stays >= minBinCodePt in an 11 mm band.
    */
   a4: { stripWidthMm: 95, gapMm: 10, marginMm: 5, cellHeightMm: 57, levelsPerSheet: 5, levels: 5,

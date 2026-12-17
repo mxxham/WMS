@@ -1,4 +1,4 @@
--- Block C floor storage (0147, generic since 0165, no return since 0166): slots, stack heights, the one movement
+﻿-- Block C floor storage (0147, generic since 0165, no return since 0166): slots, stack heights, the one movement
 -- guard and the import.
 -- Since 0165 the Block C bins are NOT dedicated to one SKU: every bin can receive every SKU, up to the slot's
 -- pallet capacity; since 0166 a slot never sends stock back out to a bin outside Block C. Runs in a transaction
@@ -38,7 +38,7 @@ grant all on r109 to authenticated;
 insert into items (sku, description, uom, upp) values
   ('T109A', 'Block C SKU A', 'CAR', 50), ('T109B', 'Block C SKU B', 'CAR', 50), ('T109C', 'Oso 5 SKU C', 'CAR', 50);
 select set_config('t109.rack', (select b.bin_code from bins b
-  where b.bin_code ~ '^C[A-F]\d{2}[A-E]\d{2}$' and b.status = 'active' and b.owner = 'SHELL'
+  where b.bin_code ~ '^C[A-F]\d{2}[A-F]\d{2}$' and b.status = 'active' and b.owner = 'SHELL'
     and not exists (select 1 from inventory i where i.bin_id = b.id) order by b.bin_code limit 1), true);
 select pg_temp.check('fixture: an empty Shell rack bin exists', current_setting('t109.rack') <> '');
 

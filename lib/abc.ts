@@ -95,7 +95,7 @@ export function paretoPoints(rows: { pick_lines: number }[]): { x: number; y: nu
 
 /** Rack of a rack bin code (CB04B02 -> CB04); null for staging / floor locations. */
 export function rackOf(bin: string): string | null {
-  const m = /^(C[A-Z]\d{2})[A-E]\d{2}$/.exec(bin.trim().toUpperCase());
+  const m = /^(C[A-Z]\d{2})[A-F]\d{2}$/.exec(bin.trim().toUpperCase());
   return m ? m[1] : null;
 }
 

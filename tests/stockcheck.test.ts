@@ -33,9 +33,9 @@ test('bay 01 on top, bay 40 at the bottom; CB02 before CB10 (numbers, not text)'
   const codes = ['CB40A01', 'CB10A01', 'CB02A01', 'CB01A01', 'CB21A01'];
   assert.deepEqual([...codes].sort(compareBins), ['CB01A01', 'CB02A01', 'CB10A01', 'CB21A01', 'CB40A01']);
 });
-test('inside a bay: level A to E, then position 01, 02', () => {
-  const codes = ['CB05B01', 'CB05A02', 'CB05E01', 'CB05A01', 'CB05B02'];
-  assert.deepEqual([...codes].sort(compareBins), ['CB05A01', 'CB05A02', 'CB05B01', 'CB05B02', 'CB05E01']);
+test('inside a bay: level A to F, then position 01, 02', () => {
+  const codes = ['CB05F01', 'CB05B01', 'CB05A02', 'CB05E01', 'CB05A01', 'CB05B02'];
+  assert.deepEqual([...codes].sort(compareBins), ['CB05A01', 'CB05A02', 'CB05B01', 'CB05B02', 'CB05E01', 'CB05F01']);
 });
 test('a code that is not a rack location sorts after every rack bin', () => {
   assert.deepEqual(['STAGING', 'CB01A01', 'CA40E02'].sort(compareBins), ['CA40E02', 'CB01A01', 'STAGING']);
